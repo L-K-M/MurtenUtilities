@@ -12,7 +12,7 @@ Release.
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | Pull requests, pushes to `main`, manual dispatch | License/bundle-id assertions, `swift build`, `swift test`, universal `.app` assembly on a pinned Xcode toolchain. |
-| `.github/workflows/zai-code-review.yml` | Pull requests (opened / reopened / synchronize / ready for review) | Automated review pass with GLM 5.3 (deep) and StepFun step-5-preview (fast tier). |
+| `.github/workflows/zai-code-review.yml` | Pull requests (opened / reopened / synchronize / ready for review) | Automated review pass with GLM 5.3 (deep) and StepFun step-5 (fast tier). |
 | `.github/workflows/release.yml` | Pushing a `v*` tag (e.g. `v1.2.0`) | Re-run tests, build the universal `.app`, package `.zip` + `.dmg`, publish a GitHub Release, then byte-compare the published assets. |
 
 ## Continuous integration (`ci.yml`)
