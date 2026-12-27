@@ -44,12 +44,13 @@ final class DeviceControlDoctorProviderTests: XCTestCase {
     }
 
     @MainActor
-    func testOffersTestPadSettingsAndMenuSection() throws {
+    func testOffersItsWindowsSettingsAndMenuSection() throws {
         let mac = try FixtureMac()
         defer { mac.remove() }
         let provider = makeProvider(mac: mac, runner: FakeProcessRunner())
 
         XCTAssertNotNil(provider.makeWindow(ModuleWindowRequest(moduleID: "devicecontroldoctor", kind: "test-pad")))
+        XCTAssertNotNil(provider.makeWindow(ModuleWindowRequest(moduleID: "devicecontroldoctor", kind: "file-access")))
         XCTAssertNil(provider.makeWindow(ModuleWindowRequest(moduleID: "devicecontroldoctor", kind: "other")))
         XCTAssertNil(provider.makeWindow(ModuleWindowRequest(moduleID: "dockvac", kind: "test-pad")))
         XCTAssertNotNil(provider.makeSettings())

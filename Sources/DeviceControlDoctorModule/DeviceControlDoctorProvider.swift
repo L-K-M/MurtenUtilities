@@ -12,7 +12,8 @@ import MurtenModuleKit
 ///   Its All permissions view (`InventoryStore`) reads the privacy
 ///   databases on demand, never in the background.
 /// - Watcher: `PermissionWatcher` with `VerificationRule`, observation only.
-/// - Window "test-pad": the Test Pad. Settings: monitoring and privacy.
+/// - Windows: "test-pad", the Test Pad, and "file-access", the check for
+///   refused files. Settings: monitoring and privacy.
 /// - Menu section: the standalone app's menu-bar extra.
 @MainActor
 public final class DeviceControlDoctorProvider: SuiteModuleProvider {
@@ -26,6 +27,7 @@ public final class DeviceControlDoctorProvider: SuiteModuleProvider {
     public let watch: WatcherRegistration?
     let store: DoctorStore
     let inventory: InventoryStore
+    let fileAccess = FileAccessStore()
 
     public convenience init(context: ModuleContext) {
         self.init(context: context, runner: ProcessRunner(), watchList: WatchListFile.defaultURL)
@@ -58,8 +60,12 @@ public final class DeviceControlDoctorProvider: SuiteModuleProvider {
     }
 
     public func makeWindow(_ request: ModuleWindowRequest) -> AnyView? {
-        guard request.moduleID == moduleID, request.kind == ModuleWindowRequest.testPad.kind else { return nil }
-        return AnyView(TestPadView().environmentObject(store))
+        guard request.moduleID == moduleID else { return nil }
+        switch request.kind {
+        case ModuleWindowRequest.testPad.kind: return AnyView(TestPadView().environmentObject(store))
+        case ModuleWindowRequest.fileAccess.kind: return AnyView(FileAccessView().environmentObject(fileAccess))
+        default: return nil
+        }
     }
 
     public func makeMenuSection() -> AnyView? {
@@ -74,4 +80,6 @@ public final class DeviceControlDoctorProvider: SuiteModuleProvider {
 extension ModuleWindowRequest {
     /// The Test Pad, the standalone app's second window.
     static let testPad = ModuleWindowRequest(moduleID: DoctorRoute.moduleID, kind: "test-pad")
+    /// Running programs macOS can't identify, and a new look at permissions.
+    static let fileAccess = ModuleWindowRequest(moduleID: DoctorRoute.moduleID, kind: "file-access")
 }

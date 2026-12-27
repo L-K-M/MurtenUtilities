@@ -248,6 +248,20 @@ or functionally tested by the Test Pad.
   - `tccutil` cannot reset an app LaunchServices does not know (exit 64,
     OSStatus -10814, checked on 27.0.1), so most leftovers end with the
     Settings steps. One still in the Trash can be reset.
+- **File Access:** a module window (`file-access`) for files or drives macOS
+  refuses although a permission is on. The sidebar's Check File Access and the
+  Tool menu open it. Both parts match the standalone app's.
+  - Programs to restart: running programs whose file was deleted or replaced,
+    often by an update. macOS can't identify such a program any more, and has
+    been seen to refuse files to everything the same app started (macOS 27.0).
+    `RunningProcessReader` asks the kernel for each process's file, as macOS
+    does before it decides. It only reads, needs no permission, and runs when
+    the window opens or becomes active, never in the background.
+  - Ask macOS to Check Again posts `com.apple.tcc.access.changed`, which macOS
+    itself posts after every permission change. It changes no permission. Apple
+    does not document it, so a macOS update may end its effect. It is sent
+    only on a click, never by a watcher or a timer: macOS then examines the
+    running programs, and one it can't identify can itself start a refusal.
 - **Watcher:** every 30 minutes (120 s timeout, local), per watched app:
   `tccutil list` for its expected permissions and `codesign` against the
   identity the pane saved. One finding per app (scope: its watch-list id)
