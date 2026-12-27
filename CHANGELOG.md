@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   steps. Copy Report puts a plain-text report on the clipboard. On macOS
   27, where the per-user database is out of reach, the view links each
   per-user Settings list.
+- App Permission Checkup's File Access window helps when macOS refuses files
+  or drives although a permission is on. It lists running programs whose file
+  was deleted or replaced, which macOS can no longer identify, and can ask
+  macOS to look every permission up again without changing any.
 
 ### Changed
 
