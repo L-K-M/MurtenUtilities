@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > LLM disclosure: This codebase was written with substantial help from large language models: AI coding agents working from the [`AGENTS.md`](AGENTS.md) brief in this repo.
 
-**Latest release:** v<!-- version -->0.1.0<!-- /version --> · [Download](https://github.com/L-K-M/MurtenUtilities/releases/latest)
+**Latest release:** v<!-- version -->0.2.0<!-- /version --> · [Download](https://github.com/L-K-M/MurtenUtilities/releases/latest)
 
 Murten Utilities is a friendly Mac toolbox in the spirit of Norton Utilities
 for System 7 and Mac OS 8: one app, a classic-looking home screen of small
