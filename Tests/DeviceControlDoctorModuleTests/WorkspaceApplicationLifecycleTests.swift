@@ -1,4 +1,5 @@
 import Darwin
+import DoctorCore
 import XCTest
 @testable import DeviceControlDoctorModule
 
@@ -69,20 +70,75 @@ final class WorkspaceApplicationLifecycleTests: XCTestCase {
         XCTAssertNil(userIdentifier)
     }
 
-    func testMissingExecutablePathIsSkippedWhenProcessIsConfirmedAbsent() {
-        XCTAssertNoThrow(try SystemProcessInventory.validateExecutablePathFailure(
-            errorNumber: ENOENT,
-            processIdentifier: 98_768,
-            processConfirmedAbsent: true
-        ))
+    /// Such as the short-lived programs a build or a script starts, when the
+    /// one that started them ends first.
+    func testProcessesThatEndDuringTheInventoryDoNotStopReset() async throws {
+        let short = ProcessIdentity(processIdentifier: 740, executablePath: "/fixture/short",
+                                    signingIdentifier: "com.example.Short", responsibility: .process(741))
+        let app = ProcessIdentity(processIdentifier: 742, executablePath: "/fixture/app",
+                                  signingIdentifier: "com.example.App")
+        var lists: [[Int32]] = [[740, 741, 742], [742]]
+        let snapshot = try SystemProcessInventory.snapshot(listing: { lists.removeFirst() }) { processIdentifier in
+            // 741 ended before its turn, 740 only after it.
+            [740: short, 742: app][processIdentifier]
+        }
+        let lifecycle = WorkspaceApplicationLifecycle(inventory: InventoryFixture(processes: snapshot))
+
+        let running = try await lifecycle.runningProcesses(matching: ["com.example.App"])
+
+        XCTAssertEqual(running.map(\.processIdentifier), [742])
     }
 
-    func testMissingExecutablePathFailsClosedWhileProcessMayStillExist() {
-        XCTAssertThrowsError(try SystemProcessInventory.validateExecutablePathFailure(
-            errorNumber: ENOENT,
-            processIdentifier: 98_769,
-            processConfirmedAbsent: false
-        ))
+    /// Reset All asks apps to quit, so one can end at any moment while a
+    /// helper it started still runs.
+    func testAHelperStaysAffectedWhenItsAppEndsDuringTheInventory() async throws {
+        let app = ProcessIdentity(processIdentifier: 743, executablePath: "/fixture/app",
+                                  signingIdentifier: "com.example.App")
+        let helper = ProcessIdentity(processIdentifier: 744, executablePath: "/fixture/helper",
+                                     signingIdentifier: "com.example.Helper", responsibility: .process(743))
+        var lists: [[Int32]] = [[743, 744], [744]]
+        let snapshot = try SystemProcessInventory.snapshot(listing: { lists.removeFirst() }) { processIdentifier in
+            [743: app, 744: helper][processIdentifier]
+        }
+        let lifecycle = WorkspaceApplicationLifecycle(inventory: InventoryFixture(processes: snapshot))
+
+        let running = try await lifecycle.runningProcesses(matching: ["com.example.App"])
+
+        XCTAssertEqual(running.map(\.processIdentifier), [744], "the app itself no longer runs")
+    }
+
+    func testProcessThatEndedDuringPathLookupIsSkipped() throws {
+        for code in [ENOENT, ESRCH] {
+            XCTAssertNil(try SystemProcessInventory.interpretPathFailure(
+                errorNumber: code, processIdentifier: 98_768, process: nil))
+        }
+    }
+
+    /// A sandbox can deny every look at other processes. No answer must not
+    /// pass for a process that ended.
+    func testADeniedPathLookupFailsClosed() {
+        for code in [EPERM, EACCES] {
+            XCTAssertThrowsError(try SystemProcessInventory.interpretPathFailure(
+                errorNumber: code, processIdentifier: 98_768, process: nil))
+        }
+    }
+
+    func testRunningProgramWithoutItsFileIsNeitherSkippedNorRefused() throws {
+        let process = RunningProcess(id: 98_768, parentID: 1, shortName: "tool", file: .missing,
+                                     launchPath: "/fixture/tool")
+        for code in [ENOENT, ESRCH] {
+            XCTAssertEqual(try SystemProcessInventory.interpretPathFailure(
+                errorNumber: code, processIdentifier: 98_768, process: process
+            ), .missing(launchPath: "/fixture/tool", name: "tool"))
+        }
+    }
+
+    func testUnexplainedPathFailureOfARunningProgramFailsClosed() {
+        for file in [RunningProcess.ProgramFile.unknown, .found] {
+            let process = RunningProcess(id: 98_769, parentID: 1, shortName: "tool", file: file)
+            XCTAssertThrowsError(try SystemProcessInventory.interpretPathFailure(
+                errorNumber: ENOENT, processIdentifier: 98_769, process: process))
+        }
     }
 
     func testDeniedResponsibilityLookupForOwnProcessFailsClosed() {
@@ -180,6 +236,114 @@ final class WorkspaceApplicationLifecycleTests: XCTestCase {
         XCTAssertEqual(running.map(\.processIdentifier), [721])
         XCTAssertFalse(running[0].canRequestTermination,
                        "another user's process must stay visible so Reset All waits for it")
+    }
+
+    /// macOS doesn't tell how another user's program was started, nor in which
+    /// app it was.
+    func testAnotherUsersProgramWithoutItsFileMatchesBySignatureOrName() async throws {
+        let daemon = ProcessIdentity(processIdentifier: 733,
+                                     program: .missing(launchPath: nil, name: "com.example.Mai"),
+                                     signingIdentifier: "com.example.Daemon",
+                                     responsibility: .unreadable(parentProcessIdentifier: 1),
+                                     userIdentifier: 0)
+        // A new one each time: a lifecycle remembers whom it found affected.
+        func running(matching client: String) async throws -> [AffectedProcess] {
+            try await WorkspaceApplicationLifecycle(inventory: InventoryFixture(processes: [daemon]))
+                .runningProcesses(matching: [client])
+        }
+
+        let bySignature = try await running(matching: "com.example.Daemon")
+        XCTAssertEqual(bySignature.map(\.mayBeUnrelated), [false])
+        for client in ["/Library/PrivilegedHelperTools/com.example.Main.Daemon", "com.example"] {
+            let found = try await running(matching: client)
+            XCTAssertEqual(found.map(\.mayBeUnrelated), [true], client)
+        }
+        for client in ["/Library/PrivilegedHelperTools/com.example.Other", "com.example.Main", "com.example.Dae"] {
+            let found = try await running(matching: client)
+            XCTAssertEqual(found, [], client)
+        }
+    }
+
+    /// Someone removed an app while its helper was running.
+    func testAHelperWhoseAppIsGoneMayBelongToAnyAffectedApp() async throws {
+        let program = ProgramFile.missing(launchPath: "/fixture/Gone.app/Contents/MacOS/Helper", name: "Helper")
+        let enclosingApp = SystemProcessInventory.enclosingApp(of: program)
+        XCTAssertNil(enclosingApp.identifier)
+        XCTAssertTrue(enclosingApp.isGone)
+        let helper = ProcessIdentity(processIdentifier: 745, program: program,
+                                     signingIdentifier: "com.example.Helper",
+                                     enclosingAppIsGone: enclosingApp.isGone)
+        let lifecycle = WorkspaceApplicationLifecycle(inventory: InventoryFixture(processes: [helper]))
+
+        let byApp = try await lifecycle.runningProcesses(matching: ["com.example.Main"])
+        let byPath = try await lifecycle.runningProcesses(matching: ["/fixture/tool"])
+
+        XCTAssertEqual(byApp.map(\.mayBeUnrelated), [true])
+        XCTAssertEqual(byPath, [], "a path names one program, not an app with helpers")
+    }
+
+    func testOnlyAMissingAppMakesAHelperSuspicious() {
+        let system = "/System/Applications/Calculator.app/Contents/MacOS/Updated"
+        let updated = SystemProcessInventory.enclosingApp(of: .missing(launchPath: system, name: "Updated"))
+        XCTAssertEqual(updated.identifier, "com.apple.calculator")
+        XCTAssertFalse(updated.isGone)
+
+        let elsewhere: [ProgramFile] = [
+            .missing(launchPath: "/usr/local/bin/tool", name: "tool"),
+            .missing(launchPath: "Tool.app/Contents/MacOS/Tool", name: "Tool"),
+            .missing(launchPath: nil, name: "tool"),
+            .found(path: "/fixture/Unreadable.app/Contents/MacOS/Tool"),
+        ]
+        for program in elsewhere {
+            let app = SystemProcessInventory.enclosingApp(of: program)
+            XCTAssertNil(app.identifier, "\(program)")
+            XCTAssertFalse(app.isGone, "\(program)")
+        }
+    }
+
+    /// macOS recorded a file that an update has since replaced by a link to
+    /// the next version.
+    func testFindsAPathClientWhosePlaceALinkHasTaken() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let next = folder.appendingPathComponent("next"), client = folder.appendingPathComponent("tool").path
+        try Data().write(to: next)
+        try FileManager.default.createSymbolicLink(atPath: client, withDestinationPath: next.path)
+        let program = ProcessIdentity(processIdentifier: 746, program: .missing(launchPath: "./tool", name: "tool"),
+                                      signingIdentifier: "tool")
+        let lifecycle = WorkspaceApplicationLifecycle(inventory: InventoryFixture(processes: [program]))
+
+        let running = try await lifecycle.runningProcesses(matching: [client])
+
+        XCTAssertEqual(running.map(\.processIdentifier), [746])
+    }
+
+    /// Quitting an app can start its update, which replaces a helper that is
+    /// still running.
+    func testAffectedHelperStaysAffectedWhenAnUpdateTakesItsFileAway() async throws {
+        let app = ProcessIdentity(processIdentifier: 734,
+                                  executablePath: "/Applications/Main.app/Contents/MacOS/Main",
+                                  signingIdentifier: "com.example.Main")
+        let birth = ProcessStartTime(seconds: 100, microseconds: 0)
+        let helper = ProcessIdentity(processIdentifier: 735,
+                                     executablePath: "/Library/Application Support/Main/helper",
+                                     signingIdentifier: "com.example.RootHelper",
+                                     responsibility: .unreadable(parentProcessIdentifier: 734),
+                                     userIdentifier: 0, startTime: birth)
+        let withoutFile = ProcessIdentity(processIdentifier: 735,
+                                          program: .missing(launchPath: nil, name: "helper"),
+                                          signingIdentifier: "com.example.RootHelper",
+                                          responsibility: .unreadable(parentProcessIdentifier: 1),
+                                          userIdentifier: 0, startTime: birth)
+        let inventory = SequencedInventory(snapshots: [[app, helper], [withoutFile]])
+        let lifecycle = WorkspaceApplicationLifecycle(inventory: inventory)
+
+        let beforeQuit = try await lifecycle.runningProcesses(matching: ["com.example.Main"])
+        let afterQuit = try await lifecycle.runningProcesses(matching: ["com.example.Main"])
+
+        XCTAssertEqual(Set(beforeQuit.map(\.processIdentifier)), [734, 735])
+        XCTAssertEqual(afterQuit.map(\.processIdentifier), [735])
     }
 
     func testUnreadableChildOfAffectedAppStaysAffectedAfterTheAppExits() async throws {
@@ -457,7 +621,7 @@ final class WorkspaceApplicationLifecycleTests: XCTestCase {
             return try await SystemProcessInventory().snapshot()
         } catch let error as LifecycleError {
             switch error {
-            case .processPathUnavailable(_, let code) where [ENOENT, EACCES, EPERM].contains(code):
+            case .processPathUnavailable(_, let code) where [EACCES, EPERM].contains(code):
                 break
             default:
                 // macOS always denies responsibility lookups for other users'
@@ -471,6 +635,21 @@ final class WorkspaceApplicationLifecycleTests: XCTestCase {
             throw XCTSkip("Host prevents a complete process inventory: \(error.localizedDescription)")
         }
     }
+}
+
+private extension ProcessIdentity {
+    /// A program that still has its file.
+    init(processIdentifier: Int32, executablePath: String, signingIdentifier: String?,
+         enclosingAppIdentifier: String? = nil, responsibility: ProcessResponsibility? = nil,
+         signingIdentityAvailable: Bool = true, userIdentifier: uid_t = getuid(),
+         startTime: ProcessStartTime? = nil) {
+        self.init(processIdentifier: processIdentifier, program: .found(path: executablePath),
+                  signingIdentifier: signingIdentifier, enclosingAppIdentifier: enclosingAppIdentifier,
+                  responsibility: responsibility, signingIdentityAvailable: signingIdentityAvailable,
+                  userIdentifier: userIdentifier, startTime: startTime)
+    }
+
+    var executablePath: String { program.path }
 }
 
 private struct InventoryFixture: ProcessInventoryReading {

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- App Permission Checkup's Reset All no longer refuses to run because a
+  running program's file was deleted or replaced, as updates often do. It
+  recognizes such a program by its signature or name. One that only may be
+  affected is marked and never quit automatically.
+- Reset All no longer stops because a program ended while it was looking
+  through the running ones.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

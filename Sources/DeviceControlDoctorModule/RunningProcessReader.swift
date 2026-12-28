@@ -25,7 +25,7 @@ struct RunningProcessReader: RunningProcessReading {
     }
 
     /// nil for a process that has ended or is ending.
-    private func process(_ id: Int32) -> RunningProcess? {
+    func process(_ id: Int32) -> RunningProcess? {
         let file = programFile(of: id)
 
         // The lookup fails for an ending process, too. Reading its state

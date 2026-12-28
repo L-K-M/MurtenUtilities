@@ -113,6 +113,40 @@ final class ResetAllSessionTests: XCTestCase {
         XCTAssertTrue(lifecycle.forced.isEmpty, "a stale row must never force quit a replacement PID")
     }
 
+    func testAProgramWhoseFileDisappearsKeepsItsRow() async throws {
+        let mac = try FixtureMac()
+        defer { mac.remove() }
+        let before = process(109, name: "helper-1.2.3")
+        let lifecycle = SessionLifecycle(running: [before])
+        let session = makeSession(mac: mac, runner: configuredRunner(), lifecycle: lifecycle)
+        await session.refresh()
+        // Without the file, only the link it was started through is known.
+        let after = AffectedProcess(processIdentifier: before.id, name: "helper", executablePath: "/fixture/helper",
+                                    canRequestTermination: true, startTime: before.startTime, canForceTerminate: true)
+        lifecycle.running = [after]
+
+        await session.refresh()
+
+        XCTAssertEqual(session.rows.map(\.process), [after])
+        XCTAssertEqual(session.rows.first?.state, .running, "it never exited")
+    }
+
+    func testARowSaysWhenItsProgramMayBeUnrelated() async throws {
+        let mac = try FixtureMac()
+        defer { mac.remove() }
+        let suspect = AffectedProcess(processIdentifier: 110, name: "tool", executablePath: "/fixture/tool",
+                                      canRequestTermination: true, mayBeUnrelated: true)
+        let lifecycle = SessionLifecycle(running: [process(111, name: "affected"), suspect])
+        let session = makeSession(mac: mac, runner: configuredRunner(), lifecycle: lifecycle)
+
+        await session.refresh()
+        XCTAssertEqual(session.rows.map(\.note?.text), [nil, "May be unrelated"])
+
+        lifecycle.running = []
+        await session.refresh()
+        XCTAssertEqual(session.rows.map(\.note?.text), [nil, nil], "it no longer matters once it exited")
+    }
+
     func testRejectedForceQuitShowsErrorWithoutClaimingExit() async throws {
         let mac = try FixtureMac()
         defer { mac.remove() }

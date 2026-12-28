@@ -285,6 +285,26 @@ final class ResetAllPermissionsTests: XCTestCase {
         XCTAssertTrue(resetCalls(runner).isEmpty)
     }
 
+    /// Another app can have the same name, and quitting it could cost work.
+    func testAProgramThatMayBeUnrelatedIsWaitedForButNeverQuit() async {
+        let runner = configuredRunner()
+        let suspect = AffectedProcess(processIdentifier: 102, name: "Editor", executablePath: "/fixture/Editor",
+                                      canRequestTermination: true, mayBeUnrelated: true)
+        let lifecycle = FakeApplicationLifecycle(running: [suspect], runner: runner)
+        lifecycle.refusesTermination = true
+        var requested: [AffectedProcess] = []
+
+        let result = await makeReset(runner: runner, lifecycle: lifecycle).apply { update in
+            if case .quitRequested(let processes) = update { requested += processes }
+        }
+
+        XCTAssertFalse(result.succeeded)
+        XCTAssertTrue(result.failure?.contains("still running") == true, result.failure ?? "")
+        XCTAssertEqual(lifecycle.terminationRequests.flatMap { $0 }, [])
+        XCTAssertEqual(requested, [])
+        XCTAssertTrue(resetCalls(runner).isEmpty)
+    }
+
     func testOverrideCannotBypassFailedInventoryOrUnverifiableReset() async {
         let runner = configuredRunner()
         let lifecycle = FakeApplicationLifecycle(running: [], runner: runner)

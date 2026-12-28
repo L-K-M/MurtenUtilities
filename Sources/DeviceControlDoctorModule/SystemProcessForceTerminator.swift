@@ -48,14 +48,13 @@ struct SystemProcessForceTerminator: ProcessForceTerminating {
 
     /// Shared with normal quit requests so both actions reject PID reuse.
     static func readIdentity(_ processIdentifier: Int32) throws -> Identity? {
-        var path = [CChar](repeating: 0, count: 4_096)
-        errno = 0
-        guard proc_pidpath(processIdentifier, &path, UInt32(path.count)) > 0 else {
-            if errno == ESRCH { return nil }
+        let program: ProgramFile?
+        do {
+            program = try SystemProcessInventory.program(of: processIdentifier)
+        } catch {
             throw ProcessTerminationError.unreadableIdentity
         }
-        let executablePath = URL(fileURLWithPath: String(cString: path))
-            .standardizedFileURL.resolvingSymlinksInPath().path
+        guard let executablePath = program?.path else { return nil }
         // Read birth time last so exit/PID reuse during path resolution cannot
         // pair the old process's birth time with a replacement's executable.
         var information = proc_bsdinfo()

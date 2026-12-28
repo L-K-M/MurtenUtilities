@@ -256,8 +256,9 @@ struct ResetAllPermissions {
             } else {
                 stableSamples = 0
                 lastRunning = running
-                lifecycle.requestTermination(of: running)
-                progress(.quitRequested(running.filter(\.canRequestTermination)))
+                let affected = running.filter { !$0.mayBeUnrelated }
+                lifecycle.requestTermination(of: affected)
+                progress(.quitRequested(affected.filter(\.canRequestTermination)))
             }
             try await Task.sleep(nanoseconds: timing.pollNanoseconds)
         }
