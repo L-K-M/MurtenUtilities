@@ -7,6 +7,10 @@ into `dist/MurtenUtilities.app`. The release workflow does the same on a tag
 and publishes an unsigned, ad-hoc-codesigned `.zip` and `.dmg` as a GitHub
 Release.
 
+**Mac jobs.** GitHub has few Mac machines, so the Mac jobs run only for releases and
+when started by hand (`gh workflow run ci.yml --ref <branch>`). On pull requests and
+pushes to `main` they are skipped.
+
 ## Workflows
 
 | Workflow | Trigger | Purpose |
