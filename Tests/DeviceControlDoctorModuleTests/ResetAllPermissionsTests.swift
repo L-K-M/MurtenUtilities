@@ -299,7 +299,8 @@ final class ResetAllPermissionsTests: XCTestCase {
         }
 
         XCTAssertFalse(result.succeeded)
-        XCTAssertTrue(result.failure?.contains("still running") == true, result.failure ?? "")
+        XCTAssertTrue(result.failure?.contains("1 process is still running. Those that may be unrelated") == true,
+                      result.failure ?? "")
         XCTAssertEqual(lifecycle.terminationRequests.flatMap { $0 }, [])
         XCTAssertEqual(requested, [])
         XCTAssertTrue(resetCalls(runner).isEmpty)

@@ -51,13 +51,14 @@ struct ProcessIdentity: Equatable, Sendable {
     /// Whether only its missing file could tell that this is an affected
     /// program or an affected app's helper.
     func mayBeAffected(clientPaths: Set<String>, bundleIdentifiers: Set<String>) -> Bool {
-        guard case .missing(let launchPath, _) = program else { return false }
+        guard case .missing = program else { return false }
         if clientPaths.contains(where: program.canHaveBeen) { return true }
         if enclosingAppIsGone { return !bundleIdentifiers.isEmpty }
 
-        // Where another user's program was isn't known at all. A helper's
-        // identifier often begins with its app's.
-        guard launchPath == nil, let signingIdentifier else { return false }
+        // It can have been in an app that nothing points to: the launch path
+        // may have been a link, and another user's program has none. A
+        // helper's identifier often begins with its app's.
+        guard let signingIdentifier else { return false }
         return bundleIdentifiers.contains { signingIdentifier.hasPrefix($0 + ".") }
     }
 }

@@ -27,7 +27,8 @@ final class ResetAllMissingFileTests: LiveProgramTestCase {
 
         let running = try await running(matching: "com.example.definitely-not-running")
 
-        XCTAssertTrue(running.isEmpty)
+        // A helper whose app was removed may be running on this Mac, too.
+        XCTAssertTrue(running.allSatisfy(\.mayBeUnrelated))
     }
 
     func testFindsAnAffectedProgramWhoseFileWasDeleted() async throws {

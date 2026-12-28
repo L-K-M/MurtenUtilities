@@ -238,29 +238,31 @@ final class WorkspaceApplicationLifecycleTests: XCTestCase {
                        "another user's process must stay visible so Reset All waits for it")
     }
 
-    /// macOS doesn't tell how another user's program was started, nor in which
-    /// app it was.
-    func testAnotherUsersProgramWithoutItsFileMatchesBySignatureOrName() async throws {
-        let daemon = ProcessIdentity(processIdentifier: 733,
-                                     program: .missing(launchPath: nil, name: "com.example.Mai"),
-                                     signingIdentifier: "com.example.Daemon",
-                                     responsibility: .unreadable(parentProcessIdentifier: 1),
-                                     userIdentifier: 0)
-        // A new one each time: a lifecycle remembers whom it found affected.
-        func running(matching client: String) async throws -> [AffectedProcess] {
-            try await WorkspaceApplicationLifecycle(inventory: InventoryFixture(processes: [daemon]))
-                .runningProcesses(matching: [client])
-        }
-
-        let bySignature = try await running(matching: "com.example.Daemon")
-        XCTAssertEqual(bySignature.map(\.mayBeUnrelated), [false])
-        for client in ["/Library/PrivilegedHelperTools/com.example.Main.Daemon", "com.example"] {
-            let found = try await running(matching: client)
-            XCTAssertEqual(found.map(\.mayBeUnrelated), [true], client)
-        }
-        for client in ["/Library/PrivilegedHelperTools/com.example.Other", "com.example.Main", "com.example.Dae"] {
-            let found = try await running(matching: client)
-            XCTAssertEqual(found, [], client)
+    /// A launch path can be a link, and macOS tells none for another user's
+    /// program. So neither says in which app a program was.
+    func testAProgramWithoutItsFileMatchesBySignatureOrName() async throws {
+        let name = "com.example.Mai"
+        let own = ProcessIdentity(processIdentifier: 733, program: .missing(launchPath: "/fixture/link", name: name),
+                                  signingIdentifier: "com.example.Daemon")
+        let anotherUsers = ProcessIdentity(processIdentifier: 733, program: .missing(launchPath: nil, name: name),
+                                           signingIdentifier: "com.example.Daemon",
+                                           responsibility: .unreadable(parentProcessIdentifier: 1),
+                                           userIdentifier: 0)
+        let suspicion: [String: [Bool]] = [
+            "com.example.Daemon": [false],
+            "com.example": [true],
+            "/Library/PrivilegedHelperTools/com.example.Main.Daemon": [true],
+            "com.example.Main": [],
+            "com.example.Dae": [],
+            "/Library/PrivilegedHelperTools/com.example.Other": [],
+        ]
+        for daemon in [own, anotherUsers] {
+            for (client, expected) in suspicion {
+                // A new one each time: a lifecycle remembers whom it found affected.
+                let lifecycle = WorkspaceApplicationLifecycle(inventory: InventoryFixture(processes: [daemon]))
+                let found = try await lifecycle.runningProcesses(matching: [client])
+                XCTAssertEqual(found.map(\.mayBeUnrelated), expected, "\(client), \(daemon.program)")
+            }
         }
     }
 
@@ -613,7 +615,8 @@ final class WorkspaceApplicationLifecycleTests: XCTestCase {
         let running = try await lifecycle.runningProcesses(
             matching: ["com.example.definitely-not-running"]
         )
-        XCTAssertTrue(running.isEmpty)
+        // A helper whose app was removed may be running on this Mac, too.
+        XCTAssertTrue(running.allSatisfy(\.mayBeUnrelated))
     }
 
     private func liveSnapshot() async throws -> [ProcessIdentity] {
