@@ -15,7 +15,7 @@ pushes to `main` they are skipped.
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | Pull requests, pushes to `main`, manual dispatch | License/bundle-id assertions, `swift build`, `swift test`, universal `.app` assembly on a pinned Xcode toolchain. |
+| `.github/workflows/ci.yml` | Manual dispatch; skipped on pull requests and pushes to `main` | License/bundle-id assertions, `swift build`, `swift test`, universal `.app` assembly on a pinned Xcode toolchain. |
 | `.github/workflows/zai-code-review.yml` | Pull requests (opened / reopened / synchronize / ready for review) | Automated review pass with GLM 5.3 (deep) and StepFun step-5 (fast tier). |
 | `.github/workflows/release.yml` | Pushing a `v*` tag (e.g. `v1.2.0`) | Re-run tests, build the universal `.app`, package `.zip` + `.dmg`, publish a GitHub Release, then byte-compare the published assets. |
 
