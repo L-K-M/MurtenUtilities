@@ -256,8 +256,9 @@ struct ResetAllPermissions {
             } else {
                 stableSamples = 0
                 lastRunning = running
-                lifecycle.requestTermination(of: running)
-                progress(.quitRequested(running.filter(\.canRequestTermination)))
+                let affected = running.filter { !$0.mayBeUnrelated }
+                lifecycle.requestTermination(of: affected)
+                progress(.quitRequested(affected.filter(\.canRequestTermination)))
             }
             try await Task.sleep(nanoseconds: timing.pollNanoseconds)
         }
@@ -309,8 +310,12 @@ private enum ResetAllError: LocalizedError {
             return "The \(service.title) client list kept changing during the safety check."
         case .appsStillRunning(let processes):
             let count = processes.count
-            let subject = count == 1 ? "1 affected process is" : "\(count) affected processes are"
-            return "\(subject) still running. Review their status below, quit them, and retry. Force Quit is never automatic."
+            guard processes.contains(where: \.mayBeUnrelated) else {
+                let subject = count == 1 ? "1 affected process is" : "\(count) affected processes are"
+                return "\(subject) still running. Review their status below, quit them, and retry. Force Quit is never automatic."
+            }
+            let subject = count == 1 ? "1 process is" : "\(count) processes are"
+            return "\(subject) still running. Those that may be unrelated are never asked to quit. Review their status below, quit them, and retry. Force Quit is never automatic."
         case .appsNotStable:
             return "Affected processes have not stayed closed long enough. Review their status and retry."
         case .stopped(let error, let progress):

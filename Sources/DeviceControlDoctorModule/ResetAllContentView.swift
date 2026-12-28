@@ -124,10 +124,10 @@ struct ResetAllContentView: View {
             TableColumn("State") { row in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.state.rawValue)
-                    if let detail = row.detail { Text(detail).font(.caption).foregroundStyle(.orange) }
+                    if let note = row.note { Text(note.text).font(.caption).foregroundStyle(.orange) }
                 }
                 .lineLimit(1)
-                .help(row.detail ?? row.state.rawValue)
+                .help(row.note?.explanation ?? row.state.rawValue)
                 .foregroundStyle(row.state == .exited ? Color.secondary : Color.primary)
             }
             .width(140)

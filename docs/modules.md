@@ -300,7 +300,16 @@ or functionally tested by the Test Pad.
   roster, so no recording monitoring or functional tests are claimed. Reset All
   inventories every process through libproc and Security.framework signing identifiers (the kernel's
   identifier for the running code when another user's executable is
-  unreadable, as with Xcode's Instruments helpers). The confirmation shows a
+  unreadable, as with Xcode's Instruments helpers, or when an update or
+  removal took a running program's file away). A program without its file is
+  shown with the path it was started from, or with its name alone if it is
+  another user's. If its signature doesn't identify it as affected, it counts
+  as a suspect when its name matches a permission recorded for a path, when
+  the app around it is gone as well, or when its identifier begins with an
+  affected app's. Reset All waits for a suspect and marks it as possibly
+  unrelated, but leaves quitting it to the user. Another user's helper that
+  lost its file and shares neither name nor identifier with an affected app
+  can't be recognized. The confirmation shows a
   live per-process table with each process's name, PID and state; exited rows
   stay listed and processes that ignore a quit request remain visible. By
   default Reset All requests a normal quit for affected apps and requires a

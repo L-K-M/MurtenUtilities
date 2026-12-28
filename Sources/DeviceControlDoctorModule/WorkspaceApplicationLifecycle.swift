@@ -18,27 +18,48 @@ enum ProcessResponsibility: Equatable, Sendable {
 
 struct ProcessIdentity: Equatable, Sendable {
     let processIdentifier: Int32
-    let executablePath: String
+    let program: ProgramFile
     let signingIdentifier: String?
     let enclosingAppIdentifier: String?
+    /// It was in an app's folder that is gone as well, so nothing tells which
+    /// app that was.
+    let enclosingAppIsGone: Bool
     let responsibility: ProcessResponsibility
     let signingIdentityAvailable: Bool
     let userIdentifier: uid_t
     let startTime: ProcessStartTime?
+    /// Ended while the list was being made. It stays in the list because a
+    /// helper that still runs may belong to it.
+    var hasEnded = false
 
-    init(processIdentifier: Int32, executablePath: String, signingIdentifier: String?,
-         enclosingAppIdentifier: String? = nil,
+    init(processIdentifier: Int32, program: ProgramFile, signingIdentifier: String?,
+         enclosingAppIdentifier: String? = nil, enclosingAppIsGone: Bool = false,
          responsibility: ProcessResponsibility? = nil,
          signingIdentityAvailable: Bool = true,
          userIdentifier: uid_t = getuid(), startTime: ProcessStartTime? = nil) {
         self.processIdentifier = processIdentifier
-        self.executablePath = executablePath
+        self.program = program
         self.signingIdentifier = signingIdentifier
         self.enclosingAppIdentifier = enclosingAppIdentifier
+        self.enclosingAppIsGone = enclosingAppIsGone
         self.responsibility = responsibility ?? .process(processIdentifier)
         self.signingIdentityAvailable = signingIdentityAvailable
         self.userIdentifier = userIdentifier
         self.startTime = startTime
+    }
+
+    /// Whether only its missing file could tell that this is an affected
+    /// program or an affected app's helper.
+    func mayBeAffected(clientPaths: Set<String>, bundleIdentifiers: Set<String>) -> Bool {
+        guard case .missing = program else { return false }
+        if clientPaths.contains(where: program.canHaveBeen) { return true }
+        if enclosingAppIsGone { return !bundleIdentifiers.isEmpty }
+
+        // It can have been in an app that nothing points to: the launch path
+        // may have been a link, and another user's program has none. A
+        // helper's identifier often begins with its app's.
+        guard let signingIdentifier else { return false }
+        return bundleIdentifiers.contains { signingIdentifier.hasPrefix($0 + ".") }
     }
 }
 
@@ -69,6 +90,9 @@ struct SystemProcessInventory: ProcessInventoryReading {
     }()
     /// `CS_OPS_IDENTITY` in xnu's <sys/codesign.h>, which the SDK omits.
     private static let codeSigningIdentityOperation: UInt32 = 11
+    /// `CS_OPS_STATUS` in the same header, and its flag `CS_SIGNED`.
+    private static let codeSigningStatusOperation: UInt32 = 0
+    private static let codeSignedFlag: UInt32 = 0x2000_0000
     /// The blob `CS_OPS_IDENTITY` returns: a 4-byte magic and a 4-byte
     /// big-endian total length, then the NUL-terminated identifier.
     private static let kernelIdentityHeaderSize = 8
@@ -80,7 +104,12 @@ struct SystemProcessInventory: ProcessInventoryReading {
     }
 
     private static func readSnapshot() throws -> [ProcessIdentity] {
-        var pending = Set(try allProcessIdentifiers())
+        try snapshot(listing: allProcessIdentifiers, inspecting: identity)
+    }
+
+    static func snapshot(listing processIdentifiers: () throws -> [Int32],
+                         inspecting inspect: (Int32) throws -> ProcessIdentity?) throws -> [ProcessIdentity] {
+        var pending = Set(try processIdentifiers())
         var seen = Set<Int32>()
         var inspected: [Int32: ProcessIdentity] = [:]
 
@@ -91,34 +120,41 @@ struct SystemProcessInventory: ProcessInventoryReading {
             seen.formUnion(pending)
             for processIdentifier in pending {
                 try Task.checkCancellation()
-                guard let executablePath = try executablePath(for: processIdentifier) else {
-                    continue // The process exited between enumeration and inspection.
-                }
-                guard let ownership = try ownership(of: processIdentifier) else {
-                    continue
-                }
-                guard let responsibility = try responsibility(of: processIdentifier,
-                                                              ownership: ownership) else {
-                    continue // It exited after its path was read.
-                }
-                let signingIdentity = signingIdentity(for: processIdentifier,
-                                                      executablePath: executablePath)
-                inspected[processIdentifier] = ProcessIdentity(
-                    processIdentifier: processIdentifier,
-                    executablePath: executablePath,
-                    signingIdentifier: signingIdentity.identifier,
-                    enclosingAppIdentifier: enclosingAppIdentifier(for: executablePath),
-                    responsibility: responsibility,
-                    signingIdentityAvailable: signingIdentity.available,
-                    userIdentifier: ownership.userIdentifier,
-                    startTime: ownership.startTime
-                )
+                inspected[processIdentifier] = try inspect(processIdentifier)
             }
-            let latest = Set(try allProcessIdentifiers())
+            let latest = Set(try processIdentifiers())
             pending = latest.subtracting(seen)
-            if pending.isEmpty { return Array(inspected.values) }
+            if pending.isEmpty {
+                return inspected.values.map { process in
+                    var process = process
+                    process.hasEnded = !latest.contains(process.processIdentifier)
+                    return process
+                }
+            }
         }
         throw LifecycleError.processInventoryUnstable
+    }
+
+    /// nil for a process that exited between enumeration and inspection.
+    private static func identity(of processIdentifier: Int32) throws -> ProcessIdentity? {
+        guard let program = try program(of: processIdentifier),
+              let ownership = try ownership(of: processIdentifier),
+              let responsibility = try responsibility(of: processIdentifier, ownership: ownership) else {
+            return nil
+        }
+        let signingIdentity = signingIdentity(for: processIdentifier, program: program)
+        let enclosingApp = enclosingApp(of: program)
+        return ProcessIdentity(
+            processIdentifier: processIdentifier,
+            program: program,
+            signingIdentifier: signingIdentity.identifier,
+            enclosingAppIdentifier: enclosingApp.identifier,
+            enclosingAppIsGone: enclosingApp.isGone,
+            responsibility: responsibility,
+            signingIdentityAvailable: signingIdentity.available,
+            userIdentifier: ownership.userIdentifier,
+            startTime: ownership.startTime
+        )
     }
 
     private static func allProcessIdentifiers() throws -> [Int32] {
@@ -139,35 +175,34 @@ struct SystemProcessInventory: ProcessInventoryReading {
         throw LifecycleError.processInventoryTruncated
     }
 
-    private static func executablePath(for processIdentifier: Int32) throws -> String? {
+    /// nil for a process that has ended or is ending.
+    static func program(of processIdentifier: Int32) throws -> ProgramFile? {
         var buffer = [CChar](repeating: 0, count: 4_096)
         errno = 0
-        let length = proc_pidpath(processIdentifier, &buffer, UInt32(buffer.count))
-        if length > 0 {
-            return String(cString: buffer)
+        if proc_pidpath(processIdentifier, &buffer, UInt32(buffer.count)) > 0 {
+            return .found(path: ProgramFile.withoutLinks(String(cString: buffer)))
         }
         let pathError = errno
-        let processConfirmedAbsent = pathError == ENOENT
-            && isProcessConfirmedAbsent(processIdentifier)
-        try validateExecutablePathFailure(
-            errorNumber: pathError,
-            processIdentifier: processIdentifier,
-            processConfirmedAbsent: processConfirmedAbsent
-        )
-        return nil
+        return try interpretPathFailure(errorNumber: pathError, processIdentifier: processIdentifier,
+                                        process: RunningProcessReader().process(processIdentifier))
     }
 
-    static func validateExecutablePathFailure(errorNumber: Int32,
-                                              processIdentifier: Int32,
-                                              processConfirmedAbsent: Bool) throws {
-        if errorNumber == ESRCH { return }
-        if errorNumber == ENOENT, processConfirmedAbsent { return }
-        throw LifecycleError.processPathUnavailable(processIdentifier, errorNumber)
-    }
-
-    private static func isProcessConfirmedAbsent(_ processIdentifier: Int32) -> Bool {
-        errno = 0
-        return kill(processIdentifier, 0) < 0 && errno == ESRCH
+    /// `process` is a second look, after the lookup failed: nil if it ended.
+    static func interpretPathFailure(errorNumber: Int32, processIdentifier: Int32,
+                                     process: RunningProcess?) throws -> ProgramFile? {
+        // Where macOS denies the lookup, it denies the second look as well,
+        // which then says nothing about the process.
+        guard errorNumber == ENOENT || errorNumber == ESRCH else {
+            throw LifecycleError.processPathUnavailable(processIdentifier, errorNumber)
+        }
+        guard let process else { return nil }
+        // An update or removal takes a running program's file away, which
+        // happens on any Mac. Refusing then would make Reset All unusable, and
+        // skipping the process could hide an affected app.
+        guard process.file == .missing else {
+            throw LifecycleError.processPathUnavailable(processIdentifier, errorNumber)
+        }
+        return .missing(launchPath: process.launchPath, name: process.shortName)
     }
 
     private struct Ownership {
@@ -250,19 +285,30 @@ struct SystemProcessInventory: ProcessInventoryReading {
     }
 
     private static func signingIdentity(for processIdentifier: Int32,
-                                        executablePath: String) -> (identifier: String?, available: Bool) {
-        let fromSignature = codeSignatureIdentity(for: processIdentifier, executablePath: executablePath)
-        if fromSignature.available { return fromSignature }
+                                        program: ProgramFile) -> (identifier: String?, available: Bool) {
+        if case .found(let executablePath) = program {
+            let fromSignature = codeSignatureIdentity(for: processIdentifier, executablePath: executablePath)
+            if fromSignature.available { return fromSignature }
+        }
 
         // Security.framework reads the executable, which another user's
         // process may keep unreadable: roleaccountd stages root XPC
         // services (Xcode's Instruments helpers) in a root-only directory.
-        // The kernel still knows the identifier the running code was
-        // signed with, and reports it without privilege.
-        if let identifier = kernelSigningIdentifier(for: processIdentifier) {
-            return (identifier, true)
+        // Where a running program's file is missing, another version may have
+        // its place. The kernel still knows the identifier the running code
+        // was signed with, and reports it without privilege.
+        if let identifier = kernelSigningIdentifier(for: processIdentifier) { return (identifier, true) }
+        return (nil, isUnsigned(processIdentifier))
+    }
+
+    /// Intel programs run without a signature, too.
+    private static func isUnsigned(_ processIdentifier: Int32) -> Bool {
+        guard let codeSigningOperation else { return false }
+        var flags: UInt32 = 0
+        let status = withUnsafeMutableBytes(of: &flags) {
+            codeSigningOperation(processIdentifier, codeSigningStatusOperation, $0.baseAddress, $0.count)
         }
-        return fromSignature
+        return status == 0 && flags & codeSignedFlag == 0
     }
 
     private static func kernelSigningIdentifier(for processIdentifier: Int32) -> String? {
@@ -323,13 +369,28 @@ struct SystemProcessInventory: ProcessInventoryReading {
         return details[kSecCodeInfoIdentifier as String] as? String
     }
 
-    private static func enclosingAppIdentifier(for executablePath: String) -> String? {
+    static func enclosingApp(of program: ProgramFile) -> (identifier: String?, isGone: Bool) {
+        switch program {
+        case .found(let path):
+            return (appFolder(around: path).flatMap(Bundle.init(url:))?.bundleIdentifier, false)
+        case .missing(let launchPath, _):
+            guard let launchPath, let folder = appFolder(around: ProgramFile.withoutLinks(launchPath)) else {
+                return (nil, false)
+            }
+            let identifier = Bundle(url: folder)?.bundleIdentifier
+            return (identifier, identifier == nil)
+        }
+    }
+
+    /// nil for a relative path, which comes from a shell or script. macOS asks
+    /// in the name of the app that runs those, their responsible process.
+    private static func appFolder(around executablePath: String) -> URL? {
+        guard executablePath.hasPrefix("/") else { return nil }
         let components = URL(fileURLWithPath: executablePath).pathComponents
         guard let appIndex = components.indices.first(where: {
             components[$0].lowercased().hasSuffix(".app")
         }) else { return nil }
-        let appPath = NSString.path(withComponents: Array(components[...appIndex]))
-        return Bundle(url: URL(fileURLWithPath: appPath))?.bundleIdentifier
+        return URL(fileURLWithPath: NSString.path(withComponents: Array(components[...appIndex])))
     }
 }
 
@@ -337,8 +398,16 @@ struct SystemProcessInventory: ProcessInventoryReading {
 final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
     private struct ProcessKey: Hashable {
         let processIdentifier: Int32
-        let executablePath: String
         let startTime: ProcessStartTime?
+        /// Only where the start time is unknown: the path of a running program
+        /// can change, when an update takes its file away.
+        let executablePath: String?
+
+        init(_ process: ProcessIdentity) {
+            processIdentifier = process.processIdentifier
+            startTime = process.startTime
+            executablePath = process.startTime == nil ? process.program.path : nil
+        }
     }
 
     private let inventory: any ProcessInventoryReading
@@ -356,18 +425,15 @@ final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
 
     func runningProcesses(matching clients: Set<String>) async throws -> [AffectedProcess] {
         let bundleIdentifiers = clients.filter(ClientIdentifier.isBundleIdentifier)
-        let pathClients = Set(clients.filter { $0.hasPrefix("/") }.map(Self.normalizedPath))
+        // As recorded, too: a link may have taken that file's place since.
+        let pathClients = Set(clients.filter { $0.hasPrefix("/") }.flatMap { [$0, ProgramFile.withoutLinks($0)] })
         var matches: [Int32: AffectedProcess] = [:]
         let snapshot = try await inventory.snapshot()
         let byProcessIdentifier = Dictionary(snapshot.map { ($0.processIdentifier, $0) }) { first, _ in first }
-        let liveKeys = Set(snapshot.map {
-            ProcessKey(processIdentifier: $0.processIdentifier,
-                       executablePath: Self.normalizedPath($0.executablePath), startTime: $0.startTime)
-        })
-        implicatedProcesses.formIntersection(liveKeys)
+        implicatedProcesses.formIntersection(snapshot.map(ProcessKey.init))
 
-        for process in snapshot {
-            let executablePath = Self.normalizedPath(process.executablePath)
+        for process in snapshot where !process.hasEnded {
+            let executablePath = process.program.path
             let running = NSRunningApplication(processIdentifier: process.processIdentifier)
             if !bundleIdentifiers.isEmpty, !process.signingIdentityAvailable {
                 throw LifecycleError.processIdentityUnavailable(process.processIdentifier)
@@ -394,7 +460,7 @@ final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
                     // its main app exits. Otherwise the missing owner leaves
                     // the process's relationship to affected apps unknown;
                     // unlike a parent, a stale responsible PID persists.
-                    if implicatedProcesses.contains(keyFor(process)) { break }
+                    if implicatedProcesses.contains(ProcessKey(process)) { break }
                     throw LifecycleError.responsibleProcessMissing(process.processIdentifier,
                                                                    link.processIdentifier)
                 }
@@ -405,12 +471,13 @@ final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
                 attributedProcess = owner
             }
 
-            let key = ProcessKey(processIdentifier: process.processIdentifier,
-                                 executablePath: executablePath, startTime: process.startTime)
+            let key = ProcessKey(process)
             let directlyMatches = pathClients.contains(executablePath)
                 || !attributedIdentifiers.isDisjoint(with: bundleIdentifiers)
             if directlyMatches { implicatedProcesses.insert(key) }
-            guard directlyMatches || implicatedProcesses.contains(key) else { continue }
+            let isAffected = implicatedProcesses.contains(key)
+            guard isAffected || process.mayBeAffected(clientPaths: pathClients, bundleIdentifiers: bundleIdentifiers)
+            else { continue }
 
             matches[process.processIdentifier] = AffectedProcess(
                 processIdentifier: process.processIdentifier,
@@ -422,7 +489,8 @@ final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
                 canForceTerminate: process.startTime != nil
                     && process.userIdentifier == geteuid()
                     && process.processIdentifier > 1
-                    && process.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                    && process.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                mayBeUnrelated: !isAffected
             )
         }
         return Self.sorted(matches.values)
@@ -433,7 +501,8 @@ final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
             guard process.processIdentifier != ProcessInfo.processInfo.processIdentifier,
                   let application = NSRunningApplication(processIdentifier: process.processIdentifier),
                   let currentPath = application.executableURL?.path,
-                  Self.normalizedPath(currentPath) == process.executablePath else { continue }
+                  ProgramFile.withoutLinks(currentPath) == ProgramFile.withoutLinks(process.executablePath)
+            else { continue }
             if let startTime = process.startTime {
                 guard let current = try? SystemProcessForceTerminator.readIdentity(process.processIdentifier),
                       current.startTime == startTime,
@@ -445,10 +514,6 @@ final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
 
     func forceTerminate(_ process: AffectedProcess) throws {
         try forceTerminator.forceTerminate(process)
-    }
-
-    private static func normalizedPath(_ path: String) -> String {
-        URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
     }
 
     /// The next process whose identity a process's TCC requests may carry.
@@ -479,11 +544,6 @@ final class WorkspaceApplicationLifecycle: ApplicationLifecycleManaging {
             // own identity; its client is matched while it runs.
             return parent > launchdProcessIdentifier ? .parent(parent) : nil
         }
-    }
-
-    private func keyFor(_ process: ProcessIdentity) -> ProcessKey {
-        ProcessKey(processIdentifier: process.processIdentifier,
-                   executablePath: Self.normalizedPath(process.executablePath), startTime: process.startTime)
     }
 
     private static func sorted<S: Sequence>(_ processes: S) -> [AffectedProcess] where S.Element == AffectedProcess {

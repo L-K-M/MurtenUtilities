@@ -2,44 +2,7 @@ import DoctorCore
 import XCTest
 @testable import DeviceControlDoctorModule
 
-/// Runs a real program and changes its file underneath it.
-final class RunningProcessReaderTests: XCTestCase {
-    private var folder: URL!
-
-    override func setUpWithError() throws {
-        folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-            .appendingPathComponent("RunningProcessReaderTests-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws {
-        try? FileManager.default.removeItem(at: folder)
-    }
-
-    private func start(_ path: String) throws -> Process {
-        let program = folder.appendingPathComponent(path)
-        try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/cat"), to: program)
-        // Apple's signature is only valid at the original path.
-        let sign = try Process.run(URL(fileURLWithPath: "/usr/bin/codesign"), arguments: ["--force", "--sign", "-", program.path])
-        sign.waitUntilExit()
-        XCTAssertEqual(sign.terminationStatus, 0)
-
-        let process = Process(), input = Pipe(), output = Pipe()
-        process.executableURL = program
-        process.standardInput = input
-        process.standardOutput = output
-        try process.run()
-        addTeardownBlock {
-            process.terminate()
-            process.waitUntilExit()
-        }
-        // Once it answers, it has loaded and no longer needs its file.
-        input.fileHandleForWriting.write(Data("ready".utf8))
-        XCTAssertEqual(output.fileHandleForReading.availableData, Data("ready".utf8))
-        return process
-    }
-
+final class RunningProcessReaderTests: LiveProgramTestCase {
     private func reading(of process: Process) throws -> RunningProcess? {
         try RunningProcessReader().read().first { $0.id == process.processIdentifier }
     }
@@ -58,14 +21,9 @@ final class RunningProcessReaderTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(missing.startedAt).timeIntervalSince(before), 0, accuracy: 60)
     }
 
-    /// The way npm and app updaters replace a program.
     func testFindsAProgramWhoseFolderWasReplaced() throws {
         let process = try start("package/bin/tool")
-        let package = folder.appendingPathComponent("package"), old = folder.appendingPathComponent("old")
-        try FileManager.default.moveItem(at: package, to: old)
-        try FileManager.default.createDirectory(at: package.appendingPathComponent("bin"), withIntermediateDirectories: true)
-        try Data("new".utf8).write(to: package.appendingPathComponent("bin/tool"))
-        try FileManager.default.removeItem(at: old)
+        try replace("package", with: "package/bin/tool")
         XCTAssertEqual(try reading(of: process)?.file, .missing)
     }
 

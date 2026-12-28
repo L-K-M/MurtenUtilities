@@ -92,7 +92,7 @@ final class ProcessForceTerminatorTests: XCTestCase {
         let running: [AffectedProcess]
         do {
             running = try await lifecycle.runningProcesses(matching: ["/bin/sleep"])
-        } catch LifecycleError.processPathUnavailable(_, let code) where [EACCES, EPERM, ENOENT].contains(code) {
+        } catch LifecycleError.processPathUnavailable(_, let code) where [EACCES, EPERM].contains(code) {
             throw XCTSkip("Host restricts the complete inventory needed to locate the test child.")
         }
         let process = try XCTUnwrap(running.first { $0.id == child.processIdentifier })
