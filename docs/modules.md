@@ -112,6 +112,15 @@ DerivedData, Homebrew caches — and reclaims them by age and size.
 - **Preselection:** nothing. A suggestion opens a review that re-scans the
   configured folders plus the watched folder it names (ignored unless it is
   one); the user checks items and confirms.
+- **Links from other tools:** `local-snapshots` opens Time Machine's local
+  snapshots; `managed-cleanup` opens Managed cleanup and measures it once.
+  Neither selects or removes anything. System Monitor's space lens uses them.
+- **Managed cleanup:** measures storage another tool owns and explains that
+  tool's own cleanup; it deletes nothing. Installed simulator runtimes come
+  first, one entry per platform, because Xcode or `xcrun simctl` must remove
+  them, then the caches Xcode keeps for them and macOS's symbol cache. Only
+  root can read that last one, so its size comes from `symbolscache status`;
+  `symbolscache delete` empties it.
 - **Left out:** the update checker, login item, its own menu-bar extra and
   notifications (the suite owns them); the quit deferral, replaced by the
   suite's quit warning; the app icon asset catalog.
@@ -626,6 +635,30 @@ extra, widgets, Shortcuts actions, a `coreo` CLI. `.xcodeproj` today.
   `thermal` opens Power & Thermals with the sensors. No row is selected, no
   action is armed and no space survey starts; quitting or signalling a
   process keeps its own confirmation.
+- **Space lens:** takes the startup volume's used space apart and changes
+  nothing. It walks only folders that never prompt until the person asks it
+  to include Desktop, Documents, Downloads, app data and cloud drives; that
+  choice (`spaceAccess`) is kept in the module's store. App data includes
+  what Photos, Photo Booth, Music, iTunes, TV, GarageBand, Logic and iMovie
+  keep in the home folder: reading any of it made macOS 27.0.1 ask a program
+  it had never seen. A folder that is a link to another disk counts as
+  empty. "macOS and the rest" is measured only when opened, also without
+  prompts or privilege: macOS's own volumes, swap and other volumes as APFS
+  reports them (`diskutil apfs list`), the symbol cache as
+  `symbolscache status` reports it, then simulators, macOS downloads,
+  temporary files, logs, `/Library`, the shared folder, `/opt` and
+  `/usr/local`, and other top-level folders. "Not identified" is what they
+  leave over: other accounts, Spotlight's index, files only root can read.
+  Local snapshots are counted without a size, because macOS reports none.
+  Used space includes purgeable files, which Finder counts as free. The
+  symbol cache, simulators and snapshots link to Developer Cleanup, which
+  explains or owns their removal.
+- **Columns:** the pane has to fit the suite's smallest window, 880 points
+  wide. When its columns need more, macOS 27 folds the sidebar away and
+  SwiftUI opens it again until AppKit ends the app. The inspector counts
+  twice in that sum, so the sidebar stops at 210 points and the inspector at
+  320, and a page never demands its own smallest width: `PageScroll` lets it
+  scroll sideways instead.
 - **Privilege:** the root XPC helper is Team-ID pinned, so ad-hoc suite
   builds leave it out (not embedded). Features behind it (other users'
   processes, spindump, raising priority, login and background items) show
@@ -645,9 +678,6 @@ extra, widgets, Shortcuts actions, a `coreo` CLI. `.xcodeproj` today.
   the Keychain items (`ch.lkmc.Coreography.provider`) keep their places.
   Whether an Ask key exists is read from Keychain attributes, so opening
   the pane does not prompt; using a key the standalone app saved may.
-  The space lens walks only folders that never prompt until the person
-  asks it to include Desktop, Documents, Downloads, app data and cloud
-  drives; that choice (`spaceAccess`) is kept in the module's store.
 - **MCP and Ask:** kept, off by default and on request as before. The suite
   does not ship `coreo`; clients use the standalone app's
   `Coreography.app/Contents/Helpers/coreo mcp --stdio`, which the client
@@ -708,8 +738,9 @@ Ordered by fit with the suite's job ("notice a problem, open the right tool"):
   [Disk Utility secure erase for SSDs](https://support.apple.com/guide/disk-utility/erase-and-reformat-a-storage-device-dskutl14079/mac).
   A future pane could explain FileVault and supported whole-device erase
   workflows; it must distinguish deleting a file from sanitizing a device.
-- **Whole-disk map** — DockVac and RepoMen cover Docker and dev caches; a
-  general "what's eating my disk" treemap is the missing general case.
+- **Whole-disk map** — DockVac and RepoMen cover Docker and dev caches, and
+  System Monitor's space lens names where the startup disk's space goes; a
+  treemap down to single folders and files is still missing.
 - **Backup freshness** — "Time Machine (or your backup tool) hasn't run in N
   days". Watcher-only; may not even need a pane beyond Settings.
 - **Battery & storage health** — cycle counts, SSD wear where exposed, free

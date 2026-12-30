@@ -5,18 +5,47 @@ import Foundation
 package enum ManagedStorageCatalog {
     package static func areas(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                       systemApplicationSupport: URL = URL(fileURLWithPath: "/Library/Application Support"),
+                      systemAssets: URL = URL(fileURLWithPath: "/System/Library/AssetsV2"),
+                      simulatorSupport: URL = URL(fileURLWithPath: "/Library/Developer/CoreSimulator"),
+                      symbolCache: URL = URL(fileURLWithPath: "/System/Library/Caches/com.apple.coresymbolicationd"),
                       fileManager: FileManager = .default) -> [ManagedStorageArea] {
-        func area(_ title: String, _ path: URL, _ instructions: String, _ documentation: String,
-                  apps: [String], command: String? = nil) -> ManagedStorageArea {
-            guard let url = URL(string: documentation), url.scheme == "https" else {
-                preconditionFailure("Invalid documentation URL in managed-storage catalog")
+        func area(_ title: String, _ path: URL, _ instructions: String, _ documentation: String?,
+                  apps: [String], command: String? = nil,
+                  sizing: ManagedStorageArea.Sizing = .folder) -> ManagedStorageArea {
+            let url = documentation.map { text in
+                guard let url = URL(string: text), url.scheme == "https" else {
+                    preconditionFailure("Invalid documentation URL in managed-storage catalog")
+                }
+                return url
             }
             return ManagedStorageArea(id: path.path, title: title, path: path.path,
                                       instructions: instructions, documentationURL: url,
-                                      applicationBundleIDs: apps, command: command)
+                                      applicationBundleIDs: apps, command: command, sizing: sizing)
         }
 
-        var result = [
+        // First, because each of these is often bigger than everything below together.
+        let images = simulatorSupport.appendingPathComponent("Images")
+        var result = simulatorRuntimes(assets: systemAssets, images: images, fileManager: fileManager).map {
+            area($0.title, $0.folder,
+                 "In Xcode, choose Xcode > Settings > Components. Click the information button next to a runtime you no longer need, then Delete. Simulators that use it stay unavailable until you download it again. In Terminal, xcrun simctl runtime list shows the installed runtimes and xcrun simctl runtime delete removes one by its identifier. Do not delete these files in the Finder: Xcode keeps track of them.",
+                 "https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components",
+                 apps: ["com.apple.dt.Xcode"], command: "xcrun simctl runtime list")
+        }
+        let simulatorCaches = simulatorSupport.appendingPathComponent("Caches/dyld")
+        if containsFile(simulatorCaches, fileManager: fileManager) {
+            // Apple documents this only in simctl's own help.
+            result.append(area("Simulator caches", simulatorCaches,
+                "Xcode keeps a cache here for each simulator runtime and macOS version, so that simulators start faster. In Terminal, xcrun simctl runtime dyld_shared_cache remove --all removes them. A simulator that needs its cache makes it again, so its next start takes longer. Do not delete these files in the Finder.",
+                nil, apps: ["com.apple.dt.Xcode"], command: "xcrun simctl runtime dyld_shared_cache remove --all"))
+        }
+        if fileManager.fileExists(atPath: symbolCache.path) {
+            // Apple documents symbolscache only in its man page and its own help.
+            result.append(area("Symbol cache", symbolCache,
+                "macOS keeps the function names of programs here for crash reports, samples and Instruments. The cache grows with every build that is profiled or crashes. In Terminal, symbolscache delete removes your account's entries and frees their space at once; sudo symbolscache delete removes every account's. macOS adds entries again when it needs them, but not for builds you no longer have. Do not delete the file itself: a system service keeps it open.",
+                nil, apps: [], command: "symbolscache delete", sizing: .symbolCacheTool))
+        }
+
+        result += [
             area("Android SDK packages", home.appendingPathComponent("Library/Android/sdk"),
                  "Open Android Studio, then Tools > SDK Manager. In SDK Platforms or SDK Tools, clear unwanted packages and choose Apply. Review platforms, system images and NDK versions individually: removing a required package can stop builds or virtual devices until it is reinstalled.",
                  "https://developer.android.com/studio/intro/update#sdk-manager", apps: ["com.google.android.studio"]),
@@ -62,6 +91,32 @@ package enum ManagedStorageCatalog {
                 apps: [vendor.lastPathComponent]))
         }
         return result
+    }
+
+    /// The simulator systems installed for every account. Current Xcodes let macOS
+    /// download them as assets, one folder per platform; older ones kept disk images.
+    private static func simulatorRuntimes(assets: URL, images: URL,
+                                          fileManager: FileManager) -> [(title: String, folder: URL)] {
+        let prefix = "com_apple_MobileAsset_", suffix = "SimulatorRuntime"
+        let names = ["appleTVOS": "tvOS", "xrOS": "visionOS"]
+        var runtimes = childDirectories(assets, fileManager: fileManager).compactMap { folder -> (title: String, folder: URL)? in
+            let name = folder.lastPathComponent
+            guard name.hasPrefix(prefix), name.hasSuffix(suffix) else { return nil }
+            let platform = String(name.dropFirst(prefix.count).dropLast(suffix.count))
+            // The folder outlives its last runtime, holding only the asset catalog.
+            let isInstalled = childDirectories(folder, fileManager: fileManager).contains { $0.pathExtension == "asset" }
+            return isInstalled ? ("\(names[platform] ?? platform) simulator runtimes", folder) : nil
+        }
+        let hasImages = ((try? fileManager.contentsOfDirectory(atPath: images.path)) ?? []).contains { $0.hasSuffix(".dmg") }
+        if hasImages { runtimes.append(("Simulator runtime disk images", images)) }
+        return runtimes
+    }
+
+    private static func containsFile(_ root: URL, fileManager: FileManager) -> Bool {
+        let items = fileManager.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])
+        return items?.contains { item in
+            (try? (item as? URL)?.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        } ?? false
     }
 
     private static func childDirectories(_ root: URL, fileManager: FileManager) -> [URL] {

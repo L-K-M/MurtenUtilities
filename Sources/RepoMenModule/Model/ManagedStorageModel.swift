@@ -14,10 +14,24 @@ final class ManagedStorageModel: ObservableObject {
     private let measurement: @Sendable (ManagedStorageArea) -> ManagedStorageArea.State
 
     init(areasProvider: @escaping @Sendable () -> [ManagedStorageArea] = { ManagedStorageCatalog.areas() },
-         measurement: @escaping @Sendable (ManagedStorageArea) -> ManagedStorageArea.State = { ManagedStorageCatalog.measure($0) }) {
+         measurement: @escaping @Sendable (ManagedStorageArea) -> ManagedStorageArea.State = { ManagedStorageModel.size(of: $0) }) {
         self.areasProvider = areasProvider
         self.measurement = measurement
         areas = areasProvider()
+    }
+
+    nonisolated private static func size(of area: ManagedStorageArea) -> ManagedStorageArea.State {
+        switch area.sizing {
+        case .folder: ManagedStorageCatalog.measure(area)
+        case .symbolCacheTool: SymbolCacheTool.measure()
+        }
+    }
+
+    /// Measures for a link that already told the person how big something is;
+    /// sizes on screen stay.
+    func measureIfNeeded() {
+        guard !isMeasuring, areas.allSatisfy({ $0.state == .unmeasured }) else { return }
+        measure()
     }
 
     func measure() {

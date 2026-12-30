@@ -247,7 +247,8 @@ let coreographyTargets: [Target] = [
     ),
     .testTarget(
         name: "CoreographyModuleTests",
-        dependencies: ["CoreographyModule", "CoreographyCore", "MurtenCore", "MurtenModuleKit"],
+        // RepoMenCore only to check that the space lens's links to Developer Cleanup exist.
+        dependencies: ["CoreographyModule", "CoreographyCore", "MurtenCore", "MurtenModuleKit", "RepoMenCore"],
         swiftSettings: coreographySwift6
     )
 ]

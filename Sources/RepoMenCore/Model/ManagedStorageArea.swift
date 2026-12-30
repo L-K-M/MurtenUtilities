@@ -11,12 +11,22 @@ package struct ManagedStorageArea: Identifiable, Sendable {
         case failed(String)
     }
 
+    /// Who can tell how big the area is.
+    package enum Sizing: Sendable {
+        /// Walking the folder at `path`.
+        case folder
+        /// `symbolscache`: only root can read the folder.
+        case symbolCacheTool
+    }
+
     package let id: String
     package let title: String
     package let path: String
     package let instructions: String
-    package let documentationURL: URL
+    /// The owning tool's own page; nil when it has none.
+    package let documentationURL: URL?
     package let applicationBundleIDs: [String]
     package var command: String? = nil
+    package var sizing: Sizing = .folder
     package var state: State = .unmeasured
 }

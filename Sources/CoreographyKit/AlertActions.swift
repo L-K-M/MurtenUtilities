@@ -56,6 +56,9 @@ public struct VolumeCapacity: Identifiable, Codable, Equatable, Sendable {
     public let isStartup: Bool
     public let totalBytes: Int64
     public let availableBytes: Int64
+    /// The part of the available space that files still occupy until macOS
+    /// needs the room; nil in recordings made before it was read.
+    public let purgeableBytes: Int64?
 
     init(_ raw: RawVolume) {
         path = raw.path
@@ -64,6 +67,7 @@ public struct VolumeCapacity: Identifiable, Codable, Equatable, Sendable {
         isStartup = raw.isStartup
         totalBytes = raw.capacity.totalBytes
         availableBytes = raw.capacity.availableBytes
+        purgeableBytes = raw.capacity.purgeableBytes
     }
 
     /// Used share, 0...1.

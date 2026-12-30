@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import XCTest
 import MurtenCore
 import MurtenModuleKit
@@ -64,6 +65,57 @@ final class CoreographyProviderTests: XCTestCase {
         XCTAssertNotNil(provider.makeSettings())
         XCTAssertNil(provider.interruptionWarning)
         XCTAssertFalse(provider.hasSession, "the shell asks for these only to learn whether they exist")
+    }
+
+    // MARK: - Layout
+
+    /// The suite's window opens at 1040 x 720 and shrinks to 880 x 600. A pane
+    /// that needs more than the window has sends macOS 27 into an endless
+    /// layout loop, and AppKit ends the app.
+    func testNoSectionNeedsMoreThanTheSuitesSmallestWindow() throws {
+        try assertEverySectionFits(NSSize(width: 880, height: 600), inspectorShown: false)
+    }
+
+    func testNoSectionNeedsMoreThanThatBesideTheInspector() throws {
+        try assertEverySectionFits(NSSize(width: 880, height: 600), inspectorShown: true)
+    }
+
+    private func assertEverySectionFits(_ smallest: NSSize, inspectorShown: Bool) throws {
+        let model = try fixtureModel()
+        model.inspectorShown = inspectorShown
+        let hosting = NSHostingController(rootView: DashboardView(
+            model: model, hud: HUDController(model: model, preferences: try makeDefaults())))
+        let window = NSWindow(contentViewController: hosting)
+        window.isReleasedWhenClosed = false
+        // Roomy enough that a pane asking for too much is measured instead of looping.
+        window.setContentSize(NSSize(width: 1800, height: 1000))
+        // Only a window on screen lays out the split views; nobody has to see it.
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+
+        RunLoop.main.run(until: Date() + 0.5)
+        let columns = sideColumns(in: hosting.view)
+        XCTAssertEqual(columns.count, inspectorShown ? 2 : 1)
+        for column in columns {
+            XCTAssertEqual(column.viewController.view.frame.width, column.maximumThickness, "nobody can drag it any wider")
+        }
+
+        for section in DashboardSection.allCases {
+            model.navigate(to: section)
+            RunLoop.main.run(until: Date() + 0.15)
+            let needed = hosting.sizeThatFits(in: NSSize(width: 1, height: 1))
+            XCTAssertGreaterThan(needed.width, 1, "\(section.title) was laid out")
+            XCTAssertLessThanOrEqual(needed.width, smallest.width, section.title)
+            XCTAssertLessThanOrEqual(needed.height, smallest.height, section.title)
+        }
+    }
+
+    /// The open columns beside the page: the sidebar and the inspector.
+    private func sideColumns(in view: NSView) -> [NSSplitViewItem] {
+        let columns = ((view as? NSSplitView)?.delegate as? NSSplitViewController)?.splitViewItems ?? []
+        return columns.filter { !$0.isCollapsed && ($0.behavior == .sidebar || $0.behavior == .inspector) }
+            + view.subviews.flatMap { sideColumns(in: $0) }
     }
 
     // MARK: - Navigation

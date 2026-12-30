@@ -20,7 +20,10 @@ final class ManagedStorageCatalogTests: XCTestCase {
 
     private func areas() -> [ManagedStorageArea] {
         ManagedStorageCatalog.areas(home: root,
-            systemApplicationSupport: root.appendingPathComponent("SystemSupport"))
+            systemApplicationSupport: root.appendingPathComponent("SystemSupport"),
+            systemAssets: root.appendingPathComponent("Assets"),
+            simulatorSupport: root.appendingPathComponent("CoreSimulator"),
+            symbolCache: root.appendingPathComponent("Symbols"))
     }
 
     func testCatalogSeparatesAndroidDevicesAndSDKsFromArqCacheAndLogs() {
@@ -31,7 +34,64 @@ final class ManagedStorageCatalogTests: XCTestCase {
         }
         XCTAssertEqual(Set(areas().map(\.id)).count, areas().count)
         XCTAssertTrue(areas().allSatisfy { $0.state == .unmeasured })
-        XCTAssertTrue(areas().allSatisfy { $0.documentationURL.scheme == "https" })
+        XCTAssertTrue(areas().allSatisfy { $0.documentationURL?.scheme == "https" })
+    }
+
+    func testListsOnlyInstalledSimulatorRuntimesAndPutsThemFirst() throws {
+        XCTAssertFalse(areas().contains { $0.title.localizedCaseInsensitiveContains("simulator") },
+                       "a Mac without Xcode sees no simulator card")
+
+        for asset in ["iOSSimulatorRuntime/1.asset", "appleTVOSSimulatorRuntime/2.asset", "xrOSSimulatorRuntime",
+                      "MetalToolchain/3.asset"] {
+            try fileManager.createDirectory(at: root.appendingPathComponent("Assets/com_apple_MobileAsset_\(asset)"),
+                                            withIntermediateDirectories: true)
+        }
+        XCTAssertEqual(areas().prefix(3).map(\.title), ["tvOS simulator runtimes", "iOS simulator runtimes", "Android SDK packages"],
+                       "a deleted runtime leaves its catalog folder behind; other macOS downloads are not simulators")
+
+        let images = root.appendingPathComponent("CoreSimulator/Images")
+        try fileManager.createDirectory(at: images, withIntermediateDirectories: true)
+        try Data().write(to: images.appendingPathComponent("images.plist"))
+        XCTAssertFalse(areas().contains { $0.path == images.path }, "the index alone is no runtime")
+        try Data().write(to: images.appendingPathComponent("A1B2.dmg"))
+        let found = try XCTUnwrap(areas().first { $0.path == images.path })
+        XCTAssertEqual(found.command, "xcrun simctl runtime list", "the copied command only lists; it removes nothing")
+        XCTAssertEqual(Set(areas().map(\.id)).count, areas().count)
+    }
+
+    func testSimulatorCachesAreListedOnlyWhenThereAreAny() throws {
+        // What Xcode 27 leaves on a Mac whose runtimes need no cache.
+        let caches = root.appendingPathComponent("CoreSimulator/Caches/dyld")
+        try fileManager.createDirectory(at: caches.appendingPathComponent("26A434/inc"), withIntermediateDirectories: true)
+        XCTAssertFalse(areas().contains { $0.path == caches.path })
+
+        let runtime = caches.appendingPathComponent("26A434/com.apple.CoreSimulator.SimRuntime.iOS-18-5.22F77")
+        try fileManager.createDirectory(at: runtime, withIntermediateDirectories: true)
+        try Data([1]).write(to: runtime.appendingPathComponent("dyld_sim_shared_cache_arm64"))
+        let card = try XCTUnwrap(areas().first)
+        XCTAssertEqual(card.path, caches.path)
+        let command = try XCTUnwrap(card.command)
+        XCTAssertTrue(card.instructions.contains(command), "the copied command is explained before it is run")
+    }
+
+    func testTheSymbolCacheIsListedWhereItExistsAndSizedByItsOwnTool() throws {
+        XCTAssertFalse(areas().contains { $0.sizing == .symbolCacheTool })
+        let folder = root.appendingPathComponent("Symbols")
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        let card = try XCTUnwrap(areas().first)
+        XCTAssertEqual(card.path, folder.path)
+        XCTAssertEqual(card.sizing, .symbolCacheTool, "only root can read the folder, so walking it would show zero")
+        XCTAssertEqual(card.command, "symbolscache delete")
+        XCTAssertTrue(card.instructions.contains("symbolscache delete"), "the copied command is explained before it is run")
+        XCTAssertEqual(areas().filter { $0.sizing == .symbolCacheTool }.count, 1)
+    }
+
+    func testTheSymbolCacheStatusIsReadInItsBinaryUnits() throws {
+        let status = "Target Status\n    used entries:      7979\n    bytes total:       36.35 GB\n"
+        XCTAssertEqual(Double(try XCTUnwrap(SymbolCacheStatus.bytes(in: status))), 39.03e9, accuracy: 0.01e9)
+        XCTAssertEqual(SymbolCacheStatus.bytes(in: "bytes total:       16.00 KB"), 16_384)
+        for answer in ["", "bytes total: lots", "used entries: 12"] { XCTAssertNil(SymbolCacheStatus.bytes(in: answer), answer) }
     }
 
     func testDiscoversVersionedAndroidStudioAndSparkleStagingOnly() throws {

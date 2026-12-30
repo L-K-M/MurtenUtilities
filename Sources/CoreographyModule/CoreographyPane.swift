@@ -10,6 +10,7 @@ import CoreographyServices
 struct CoreographyPane: View {
     let session: CoreographySession
     let route: ModuleRoute?
+    let openSuiteRoute: OpenSuiteRouteAction
     /// The pane is rebuilt for every route, so applying once per view is
     /// applying once per click.
     @State private var routeApplied = false
@@ -18,6 +19,7 @@ struct CoreographyPane: View {
         DashboardView(model: session.model, hud: session.hud)
             .modifier(MCPApprovalAlert(access: session.mcpAccess))
             .environment(\.coreographyHelperUnavailable, HelperAvailability.reason(session.helperAccess.state))
+            .environment(\.openSuiteRoute, openSuiteRoute)
             .moduleCommands(commands)
             .onAppear {
                 if !routeApplied {

@@ -5,10 +5,14 @@ import Foundation
 public struct RawVolumeCapacity: Equatable, Sendable {
     public let totalBytes: Int64
     public let availableBytes: Int64
+    /// The part of the available space that files still occupy: macOS
+    /// removes them when something needs the room.
+    public let purgeableBytes: Int64
 
-    public init(totalBytes: Int64, availableBytes: Int64) {
+    public init(totalBytes: Int64, availableBytes: Int64, purgeableBytes: Int64 = 0) {
         self.totalBytes = totalBytes
         self.availableBytes = availableBytes
+        self.purgeableBytes = purgeableBytes
     }
 }
 
@@ -107,12 +111,17 @@ enum VolumeDecoder {
         guard !path.hasPrefix(systemMounts), let total, total > 0 else { return nil }
         // Important-use space counts purgeable files, as Finder does; some volumes only report plain space.
         guard let free = important ?? available.map(Int64.init), free >= 0 else { return nil }
+        let size = Int64(total)
+        let availableBytes = min(free, size)
+        let plainFree = available.map { min(max(Int64($0), 0), availableBytes) } ?? availableBytes
         let kind: RawVolumeKind = isLocal == false ? .network : (isInternal == true ? .internal : .external)
         let fallback = (path as NSString).lastPathComponent
         return RawVolume(
             path: path, name: name.flatMap { $0.isEmpty ? nil : $0 } ?? (fallback.isEmpty ? path : fallback),
             kind: kind, isStartup: isRoot == true,
-            capacity: RawVolumeCapacity(totalBytes: Int64(total), availableBytes: min(free, Int64(total)))
+            capacity: RawVolumeCapacity(
+                totalBytes: size, availableBytes: availableBytes, purgeableBytes: availableBytes - plainFree
+            )
         )
     }
 }

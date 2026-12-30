@@ -23,7 +23,10 @@ struct RepoMenPane: View {
             .environmentObject(autoTrash)
             .frame(minWidth: 780, minHeight: 460)
             // Once per appearance: the suite rebuilds the pane for every route.
-            .onAppear { model.handleOpen(route) }
+            .onAppear {
+                model.handleOpen(route)
+                if route?.action == RepoMenRoutes.managedCleanupAction { managedStorage.measureIfNeeded() }
+            }
             .moduleCommands(commands)
     }
 

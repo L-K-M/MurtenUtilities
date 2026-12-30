@@ -19,13 +19,18 @@ public struct RawFolderSize: Equatable, Sendable {
     public let unreadable: Int
     public let files: Int
     public let ending: Ending
+    /// The first requested root that exists, as it was requested.
+    public let firstFound: String?
 
-    public init(bytes: Int64, children: [String: Int64], unreadable: Int, files: Int, ending: Ending) {
+    public init(
+        bytes: Int64, children: [String: Int64], unreadable: Int, files: Int, ending: Ending, firstFound: String? = nil
+    ) {
         self.bytes = bytes
         self.children = children
         self.unreadable = unreadable
         self.files = files
         self.ending = ending
+        self.firstFound = firstFound
     }
 }
 
@@ -36,21 +41,42 @@ public struct FolderRoot: Equatable, Sendable {
         case byChild
         /// The whole root is one item, named after it ("Photos Library.photoslibrary").
         case whole
+        /// The bytes count, but no item is named: the children's names say
+        /// nothing ("f8", "zz" under /private/var/folders).
+        case unnamed
+    }
+
+    /// Which first-level children the walk enters. The two halves split one
+    /// folder between two walks without counting anything twice.
+    public enum Selection: Equatable, Sendable {
+        case all
+        case ending(String)
+        case notEnding(String)
+
+        func includes(_ name: String) -> Bool {
+            switch self {
+            case .all: true
+            case .ending(let suffix): name.hasSuffix(suffix)
+            case .notEnding(let suffix): !name.hasSuffix(suffix)
+            }
+        }
     }
 
     public let path: String
     public let breakdown: Breakdown
+    public let selection: Selection
 
-    public init(_ path: String, breakdown: Breakdown = .byChild) {
+    public init(_ path: String, breakdown: Breakdown = .byChild, selection: Selection = .all) {
         self.path = path
         self.breakdown = breakdown
+        self.selection = selection
     }
 }
 
 public protocol FolderSizing: Sendable {
     /// Walks each root, never crossing into another volume or into a
-    /// skipped path. A missing root counts as empty; roots that resolve to
-    /// the same folder are walked once.
+    /// skipped path. A root that is missing or a link to another disk counts
+    /// as empty; roots that resolve to the same folder are walked once.
     func size(of roots: [FolderRoot], skipping: Set<String>, deadline: ContinuousClock.Instant) async -> RawFolderSize
 }
 
@@ -78,6 +104,7 @@ public actor FolderSizeDriver: FolderSizing {
 
     public func size(of roots: [FolderRoot], skipping: Set<String>, deadline: ContinuousClock.Instant) async -> RawFolderSize {
         var walk = Walk()
+        let roots = roots.filter { !Self.leadsToAnotherDisk($0.path) }
         // The enumerator reports resolved paths (/private/var for /var), so
         // roots and skipped paths are compared in that form.
         let skipped = Set(skipping.map(Self.resolved))
@@ -86,10 +113,11 @@ public actor FolderSizeDriver: FolderSizing {
             guard walk.ending == .complete else { break }
             let path = Self.resolved(root.path)
             guard walked.insert(path).inserted else { continue }
-            walk.add(root: path, breakdown: root.breakdown, skipping: skipped, deadline: deadline)
+            walk.add(root, at: path, skipping: skipped, deadline: deadline)
         }
         return RawFolderSize(
-            bytes: walk.bytes, children: walk.children, unreadable: walk.unreadable, files: walk.files, ending: walk.ending
+            bytes: walk.bytes, children: walk.children, unreadable: walk.unreadable, files: walk.files, ending: walk.ending,
+            firstFound: roots.first { FileManager.default.fileExists(atPath: $0.path) }?.path
         )
     }
 
@@ -98,6 +126,27 @@ public actor FolderSizeDriver: FolderSizing {
         guard let real = realpath(path, nil) else { return path }
         defer { free(real) }
         return String(cString: real)
+    }
+
+    /// People move big folders to another disk and leave a link behind, at the
+    /// root or above it. What it leads to takes no space here, and reading it
+    /// can make macOS ask.
+    private static func leadsToAnotherDisk(_ root: String) -> Bool {
+        // The startup disk's two volumes form one tree, so a link between them stays on it.
+        let startup = Set(["/", "/System/Volumes/Data"].compactMap(volume))
+        var path = root
+        while path.count > 1 {
+            var link = stat()
+            if lstat(path, &link) == 0, link.st_mode & S_IFMT == S_IFLNK, let target = volume(of: path),
+               target != link.st_dev, !startup.isSuperset(of: [target, link.st_dev]) { return true }
+            path = (path as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
+    private static func volume(of path: String) -> dev_t? {
+        var info = stat()
+        return stat(path, &info) == 0 ? info.st_dev : nil
     }
 
     private struct Walk {
@@ -109,8 +158,9 @@ public actor FolderSizeDriver: FolderSizing {
         /// Device and inode of files with more than one link, so each counts once.
         private var linked: Set<[UInt64]> = []
 
-        mutating func add(root: String, breakdown: FolderRoot.Breakdown, skipping: Set<String>, deadline: ContinuousClock.Instant) {
-            let rootURL = URL(fileURLWithPath: root, isDirectory: true)
+        /// - Parameter resolved: the root's path as the enumerator spells it.
+        mutating func add(_ root: FolderRoot, at resolved: String, skipping: Set<String>, deadline: ContinuousClock.Instant) {
+            let rootURL = URL(fileURLWithPath: resolved, isDirectory: true)
             guard FileManager.default.fileExists(atPath: rootURL.path) else { return }
             let prefix = rootURL.path.hasSuffix("/") ? rootURL.path : rootURL.path + "/"
             var denied = 0
@@ -134,7 +184,8 @@ public actor FolderSizeDriver: FolderSizing {
                 }
 
                 let path = url.path
-                if skipping.contains(path) {
+                let isLeftOut = items.level == 1 && !root.selection.includes(url.lastPathComponent)
+                if isLeftOut || skipping.contains(path) {
                     items.skipDescendants()
                     continue
                 }
@@ -153,13 +204,14 @@ public actor FolderSizeDriver: FolderSizing {
                 let size = Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0)
                 bytes += size
                 files += 1
-                if breakdown == .whole {
-                    children[rootURL.lastPathComponent, default: 0] += size
-                    continue
+                switch root.breakdown {
+                case .unnamed: break
+                case .whole: children[rootURL.lastPathComponent, default: 0] += size
+                case .byChild:
+                    guard path.hasPrefix(prefix) else { continue }
+                    let child = path.dropFirst(prefix.count).prefix { $0 != "/" }
+                    children[String(child), default: 0] += size
                 }
-                guard path.hasPrefix(prefix) else { continue }
-                let child = path.dropFirst(prefix.count).prefix { $0 != "/" }
-                children[String(child), default: 0] += size
             }
             unreadable += denied
         }

@@ -36,7 +36,6 @@ struct DashboardView: View {
         } detail: {
             detailContent
         }
-        .frame(minWidth: 1000, minHeight: 650)
         .sheet(isPresented: Binding(
             get: { if case .idle = model.sampleState { false } else { true } },
             set: { if !$0 { model.dismissSample() } }
@@ -67,7 +66,7 @@ struct DashboardView: View {
         }
         .inspector(isPresented: $model.inspectorShown) {
             InspectorView(model: model)
-                .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
+                .inspectorColumnWidth(min: Layout.inspector.lowerBound, ideal: Layout.inspector.upperBound, max: Layout.inspector.upperBound)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -177,7 +176,7 @@ struct DashboardView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
+        .navigationSplitViewColumnWidth(min: Layout.sidebar.lowerBound, ideal: Layout.sidebar.upperBound, max: Layout.sidebar.upperBound)
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 Label(model.displayMode == .live ? "Live samples" : "Held display",
@@ -201,7 +200,7 @@ struct DashboardView: View {
     }
 
     private var detailContent: some View {
-        ScrollView {
+        PageScroll {
             VStack(alignment: .leading, spacing: Layout.padding) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -4063,6 +4062,12 @@ private enum ToolbarText {
 }
 
 private enum Layout {
+    /// The columns must fit into the suite's smallest window, 880 points wide.
+    /// With less room macOS 27 folds the sidebar away and SwiftUI opens it
+    /// again until AppKit ends the app. The inspector counts twice there:
+    /// 210 + 2 x 320 + 17 for a scroll bar = 867.
+    static let sidebar: ClosedRange<CGFloat> = 180...210
+    static let inspector: ClosedRange<CGFloat> = 260...320
     /// Columns per core in the CPU lane's heat strip; a long range merges neighbours to fit.
     static let coreColumns = 240
     static let padding: CGFloat = 20

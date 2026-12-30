@@ -224,6 +224,10 @@ final class AppModel: ObservableObject {
             startScan(including: reviewFolder(in: route))
         case RepoMenRoutes.logAction?:
             sidebarSelection = .autoTrashLog
+        case RepoMenRoutes.snapshotsAction?:
+            sidebarSelection = .snapshots
+        case RepoMenRoutes.managedCleanupAction?:
+            sidebarSelection = .managedStorage
         default:
             if preferences.scanAtLaunch, phase == .idle { startScan() }
         }
