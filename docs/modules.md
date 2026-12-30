@@ -602,6 +602,8 @@ extra, widgets, Shortcuts actions, a `coreo` CLI. `.xcodeproj` today.
   space lens, Ask and the command palette. The menu section is its
   menu-bar extra (CPU, memory, network and disk mini lanes, the top
   process, pause, hold, HUD). Settings has a Coreography tab.
+  The pane fits the suite's default and minimum window sizes; its split
+  view and detail areas scroll instead of enlarging the window.
 - **Provenance:** Coreography@f9820e66467e0991d2130a9d4d0c7ea6b00e3b8b
 - **Targets:** `CoreographySystem` (C), `CoreographySQLite` (the source's
   `CSQLite`, renamed because target names are package-wide),

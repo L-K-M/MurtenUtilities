@@ -32,7 +32,8 @@ public struct RootView: View {
                     .navigationTitle("Murten Utilities")
             }
         }
-        .frame(minWidth: 880, minHeight: 600)
+        .frame(minWidth: SuiteLayout.minimumContentSize.width,
+               minHeight: SuiteLayout.minimumContentSize.height)
         .background(WindowFronting(requests: model.windowRequests))
         // Normally the app delegate has started the model already. An
         // unstructured task, so closing the window cannot cancel start-up.
