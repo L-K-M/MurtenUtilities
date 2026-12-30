@@ -75,8 +75,8 @@ public struct FolderRoot: Equatable, Sendable {
 
 public protocol FolderSizing: Sendable {
     /// Walks each root, never crossing into another volume or into a
-    /// skipped path. A missing root counts as empty; roots that resolve to
-    /// the same folder are walked once.
+    /// skipped path. A root that is missing or a link to another disk counts
+    /// as empty; roots that resolve to the same folder are walked once.
     func size(of roots: [FolderRoot], skipping: Set<String>, deadline: ContinuousClock.Instant) async -> RawFolderSize
 }
 
@@ -104,6 +104,7 @@ public actor FolderSizeDriver: FolderSizing {
 
     public func size(of roots: [FolderRoot], skipping: Set<String>, deadline: ContinuousClock.Instant) async -> RawFolderSize {
         var walk = Walk()
+        let roots = roots.filter { !Self.leadsToAnotherDisk($0.path) }
         // The enumerator reports resolved paths (/private/var for /var), so
         // roots and skipped paths are compared in that form.
         let skipped = Set(skipping.map(Self.resolved))
@@ -125,6 +126,27 @@ public actor FolderSizeDriver: FolderSizing {
         guard let real = realpath(path, nil) else { return path }
         defer { free(real) }
         return String(cString: real)
+    }
+
+    /// People move big folders to another disk and leave a link behind, at the
+    /// root or above it. What it leads to takes no space here, and reading it
+    /// can make macOS ask.
+    private static func leadsToAnotherDisk(_ root: String) -> Bool {
+        // The startup disk's two volumes form one tree, so a link between them stays on it.
+        let startup = Set(["/", "/System/Volumes/Data"].compactMap(volume))
+        var path = root
+        while path.count > 1 {
+            var link = stat()
+            if lstat(path, &link) == 0, link.st_mode & S_IFMT == S_IFLNK, let target = volume(of: path),
+               target != link.st_dev, !startup.isSuperset(of: [target, link.st_dev]) { return true }
+            path = (path as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
+    private static func volume(of path: String) -> dev_t? {
+        var info = stat()
+        return stat(path, &info) == 0 ? info.st_dev : nil
     }
 
     private struct Walk {

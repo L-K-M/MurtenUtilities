@@ -95,6 +95,23 @@ final class SpaceSurveyTests: XCTestCase {
         XCTAssertNil(none.firstFound)
     }
 
+    /// People move a big folder to another disk and leave a link behind.
+    func testDriverDoesNotFollowARootToAnotherDisk() async throws {
+        try write("real/file", kilobytes: 4)
+        let moved = root.path + "/moved", near = root.path + "/near"
+        // A volume of its own on every Mac, with files anyone may list in the folder named by a UUID.
+        let volume = "/System/Volumes/Preboot"
+        let folder = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: volume).first { UUID(uuidString: $0) != nil })
+        try FileManager.default.createSymbolicLink(atPath: moved, withDestinationPath: volume)
+        try FileManager.default.createSymbolicLink(atPath: near, withDestinationPath: root.path + "/real")
+
+        let roots = [moved, moved + "/" + folder, near].map { FolderRoot($0) }
+        let size = await FolderSizeDriver().size(of: roots, skipping: [], deadline: later)
+        XCTAssertEqual(size.files, 1, "what the other disk holds takes no space on this one")
+        XCTAssertEqual(size.unreadable, 0)
+        XCTAssertEqual(size.firstFound, near)
+    }
+
     func testDriverStopsAtItsDeadline() async throws {
         let many = root.appendingPathComponent("many")
         try FileManager.default.createDirectory(at: many, withIntermediateDirectories: true)

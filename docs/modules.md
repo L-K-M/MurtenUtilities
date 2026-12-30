@@ -641,9 +641,10 @@ extra, widgets, Shortcuts actions, a `coreo` CLI. `.xcodeproj` today.
   choice (`spaceAccess`) is kept in the module's store. App data includes
   what Photos, Photo Booth, Music, iTunes, TV, GarageBand, Logic and iMovie
   keep in the home folder: reading any of it made macOS 27.0.1 ask a program
-  it had never seen. "macOS and the rest" is measured only when opened, also
-  without prompts or privilege: macOS's own volumes, swap and other volumes
-  as APFS reports them (`diskutil apfs list`), the symbol cache as
+  it had never seen. A folder that is a link to another disk counts as
+  empty. "macOS and the rest" is measured only when opened, also without
+  prompts or privilege: macOS's own volumes, swap and other volumes as APFS
+  reports them (`diskutil apfs list`), the symbol cache as
   `symbolscache status` reports it, then simulators, macOS downloads,
   temporary files, logs, `/Library`, the shared folder, `/opt` and
   `/usr/local`, and other top-level folders. "Not identified" is what they
