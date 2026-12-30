@@ -66,6 +66,35 @@ final class SpaceSurveyTests: XCTestCase {
         XCTAssertEqual(size.bytes, size.children.values.first)
     }
 
+    func testDriverSplitsOneFolderBetweenTwoWalks() async throws {
+        try write("iOSRuntime/image", kilobytes: 64)
+        try write("Voices/NestedRuntime/voice", kilobytes: 32)
+
+        let runtimes = await FolderSizeDriver().size(
+            of: [FolderRoot(root.path, selection: .ending("Runtime"))], skipping: [], deadline: later)
+        let others = await FolderSizeDriver().size(
+            of: [FolderRoot(root.path, selection: .notEnding("Runtime"))], skipping: [], deadline: later)
+        XCTAssertEqual(Array(runtimes.children.keys), ["iOSRuntime"])
+        XCTAssertEqual(Array(others.children.keys), ["Voices"])
+        XCTAssertEqual(others.files, 1, "only the first level decides which walk a file belongs to")
+    }
+
+    func testDriverCountsAnUnnamedRootWithoutListingItsChildren() async throws {
+        try write("f8/cache", kilobytes: 64)
+        let size = await FolderSizeDriver().size(of: [FolderRoot(root.path, breakdown: .unnamed)], skipping: [], deadline: later)
+        XCTAssertEqual(size.files, 1)
+        XCTAssertTrue(size.children.isEmpty)
+    }
+
+    func testDriverSaysWhichRootExists() async throws {
+        try write("tools/tool", kilobytes: 1)
+        let missing = FolderRoot(root.path + "/missing")
+        let found = await FolderSizeDriver().size(of: [missing, FolderRoot(root.path + "/tools")], skipping: [], deadline: later)
+        XCTAssertEqual(found.firstFound, root.path + "/tools")
+        let none = await FolderSizeDriver().size(of: [missing], skipping: [], deadline: later)
+        XCTAssertNil(none.firstFound)
+    }
+
     func testDriverStopsAtItsDeadline() async throws {
         let many = root.appendingPathComponent("many")
         try FileManager.default.createDirectory(at: many, withIntermediateDirectories: true)
@@ -77,7 +106,7 @@ final class SpaceSurveyTests: XCTestCase {
 
     func testSurveyWalksEachAreaWithoutCountingAnotherOne() async throws {
         let driver = Recorder()
-        let survey = SpaceSurvey(driver: driver, home: "/Users/me")
+        let survey = SpaceSurvey(driver: driver, volumes: Unread(), symbols: Unread(), home: "/Users/me", userTemporary: [])
 
         _ = await survey.measure(.applications)
         _ = await survey.measure(.library)
@@ -106,7 +135,7 @@ final class SpaceSurveyTests: XCTestCase {
     }
 
     func testSurveyNamesTheLargestItemsAndKeepsLowerBounds() async {
-        let survey = SpaceSurvey(driver: Recorder(), home: "/Users/me")
+        let survey = SpaceSurvey(driver: Recorder(), volumes: Unread(), symbols: Unread(), home: "/Users/me", userTemporary: [])
         let size = await survey.measure(.applications)
         XCTAssertEqual(size.bytes, 1_000)
         XCTAssertEqual(size.largest.map(\.name), ["Xcode", "Docker", "Mail"], "largest first, without .app, hidden or empty items")
@@ -117,9 +146,16 @@ final class SpaceSurveyTests: XCTestCase {
 
     func testOnlyProtectedAreasAskMacOS() {
         XCTAssertEqual(SpaceArea.allCases.filter(\.asksMacOS), [.desktop, .documents, .downloads, .appData, .cloud])
-        XCTAssertEqual(Set(SpaceSurvey.order), Set(SpaceArea.allCases), "a survey walks every area once")
-        XCTAssertEqual(SpaceSurvey.order.count, SpaceArea.allCases.count)
+        let measured = SpaceSurvey.order + SpaceSurvey.volumeOrder + SpaceSurvey.restOrder
+        XCTAssertEqual(Set(measured), Set(SpaceArea.allCases), "every area is measured once")
+        XCTAssertEqual(measured.count, SpaceArea.allCases.count)
     }
+}
+
+private struct Unread: APFSVolumeReading, SymbolCacheReading {
+    func bytes() async -> Int64? { nil }
+    func startupContainer() async -> Result<RawStartupContainer, APFSReadError> { .failure(.unsupportedPlatform) }
+    func dataSnapshotCount() async -> Result<Int, APFSReadError> { .failure(.unsupportedPlatform) }
 }
 
 private actor Recorder: FolderSizing {

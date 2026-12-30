@@ -39,7 +39,8 @@ public final class CoreographyProvider: SuiteModuleProvider {
     }
 
     public func makePane(route: ModuleRoute?) -> AnyView {
-        AnyView(CoreographyPane(session: sessions.session, route: route))
+        let open = context.open
+        return AnyView(CoreographyPane(session: sessions.session, route: route, openSuiteRoute: OpenSuiteRouteAction { open($0) }))
     }
 
     public func makeSettings() -> AnyView? {

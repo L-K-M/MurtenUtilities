@@ -11,14 +11,16 @@ final class VolumeMonitorTests: XCTestCase {
         ))
         XCTAssertEqual(data.name, "Data", "an unnamed volume takes its mount point's name")
         XCTAssertEqual(data.kind, .external)
-        XCTAssertEqual(data.capacity, RawVolumeCapacity(totalBytes: 1_000, availableBytes: 400))
+        XCTAssertEqual(data.capacity, RawVolumeCapacity(totalBytes: 1_000, availableBytes: 400, purgeableBytes: 100),
+                       "purgeable files still occupy what important use counts as free")
 
         let share = try XCTUnwrap(VolumeDecoder.volume(
             path: "/Volumes/Share", name: "Share", total: 1_000, important: nil, available: 2_000,
             isInternal: nil, isLocal: false, isRoot: false
         ))
         XCTAssertEqual(share.kind, .network)
-        XCTAssertEqual(share.capacity.availableBytes, 1_000, "free space never exceeds the volume")
+        XCTAssertEqual(share.capacity, RawVolumeCapacity(totalBytes: 1_000, availableBytes: 1_000),
+                       "free space never exceeds the volume, and a volume that reports one figure has nothing purgeable")
 
         XCTAssertNil(VolumeDecoder.volume(path: "/x", name: "X", total: nil, important: 1, available: 1,
                                           isInternal: true, isLocal: true, isRoot: false))
@@ -28,6 +30,13 @@ final class VolumeMonitorTests: XCTestCase {
         // The startup disk's data volume shares its space; listing it would show the disk twice.
         XCTAssertNil(VolumeDecoder.volume(path: "/System/Volumes/Data", name: "Macintosh HD - Data", total: 1_000, important: 400,
                                           available: 300, isInternal: true, isLocal: true, isRoot: false))
+    }
+
+    func testRecordingsFromBeforePurgeableSpaceWasReadStillOpen() throws {
+        let old = #"{"path":"/","name":"Macintosh HD","kind":"internal","isStartup":true,"totalBytes":1000,"availableBytes":400}"#
+        let volume = try JSONDecoder().decode(VolumeCapacity.self, from: Data(old.utf8))
+        XCTAssertEqual(volume.availableBytes, 400)
+        XCTAssertNil(volume.purgeableBytes)
     }
 
     func testVolumesListStartupFirstThenByKindAndName() async {

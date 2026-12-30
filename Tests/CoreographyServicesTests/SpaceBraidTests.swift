@@ -31,6 +31,18 @@ final class SpaceBraidTests: XCTestCase {
         XCTAssertEqual(braid.spans, [0..<0.3, 0.3..<0.4, 0.4..<0.8], "the rope ends where free space begins")
     }
 
+    func testPurgeableFilesAreUsedSpaceThoughFinderCountsThemAsFree() {
+        let volume = VolumeCapacity(RawVolume(
+            path: "/", name: "Macintosh HD", kind: .internal, isStartup: true,
+            capacity: RawVolumeCapacity(totalBytes: 1_000, availableBytes: 200, purgeableBytes: 50)
+        ))
+        let braid = SpaceBraid(volume: volume, sizes: [.library: size(.library, 425)], unmeasured: [], measuring: nil)
+        XCTAssertEqual(braid.usedBytes, 850, "a walk counts purgeable files, so the rest must not come out too small")
+        XCTAssertEqual(braid.strands.map(\.bytes), [425, 425])
+        XCTAssertEqual(braid.spans[0].upperBound, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(braid.spans[1].upperBound, 0.8, accuracy: 1e-9, "the rope still ends at Finder's free space")
+    }
+
     func testTheRestIsAtMostWhileAnythingWasNotSeen() {
         let partial = SpaceBraid(volume: volume, sizes: [.library: size(.library, 300, .timedOut)], unmeasured: [], measuring: nil)
         XCTAssertTrue(partial.strands[0].isLowerBound)
@@ -67,7 +79,8 @@ final class SpaceBraidTests: XCTestCase {
     func testSurveyorWalksOnlyPromptFreeAreasUntilThePersonWidensIt() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
         let driver = Walks()
-        let surveyor = SpaceSurveyor(survey: SpaceSurvey(driver: driver, home: "/Users/me"), defaults: defaults)
+        let survey = SpaceSurvey(driver: driver, volumes: Unread(), symbols: Unread(), home: "/Users/me", userTemporary: [])
+        let surveyor = SpaceSurveyor(survey: survey, defaults: defaults)
 
         surveyor.refreshIfStale()
         await waitUntilIdle(surveyor)
@@ -92,6 +105,12 @@ final class SpaceBraidTests: XCTestCase {
         for _ in 0..<500 where surveyor.isMeasuring { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(surveyor.isMeasuring)
     }
+}
+
+private struct Unread: APFSVolumeReading, SymbolCacheReading {
+    func bytes() async -> Int64? { nil }
+    func startupContainer() async -> Result<RawStartupContainer, APFSReadError> { .failure(.unsupportedPlatform) }
+    func dataSnapshotCount() async -> Result<Int, APFSReadError> { .failure(.unsupportedPlatform) }
 }
 
 private actor Walks: FolderSizing {

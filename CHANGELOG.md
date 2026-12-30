@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- System Monitor's space lens takes "macOS and the rest" apart, much of which
+  Storage settings lists as System Data: macOS's own volumes, swap, the symbol
+  cache, Xcode simulators, macOS downloads, temporary files, logs, files
+  shared by all accounts and local snapshots. What stays unidentified is shown
+  as such. It is measured only when opened and never asks for access.
 - Developer Cleanup's Managed cleanup lists installed Xcode simulator
   runtimes, their caches and macOS's symbol cache, which can grow to tens of
-  gigabytes on a developer's Mac, and explains how to remove them.
+  gigabytes on a developer's Mac, and explains how to remove them. The space
+  lens links to it, and to the local snapshots.
 
 ### Fixed
 
@@ -19,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app, and so did opening its inspector. Its sidebar and inspector are
   now at most 210 and 320 points wide, and a page that gets too narrow beside
   them scrolls sideways.
+- The space lens counted purgeable files in folders but not in the used
+  space, so "macOS and the rest" came out too small. Used space now includes
+  them, and the lens says how much is purgeable.
 
 ## [0.2.0] - 2026-12-27
 
