@@ -247,8 +247,9 @@ let coreographyTargets: [Target] = [
     ),
     .testTarget(
         name: "CoreographyModuleTests",
-        // RepoMenCore only to check that the space lens's links to Developer Cleanup exist.
-        dependencies: ["CoreographyModule", "CoreographyCore", "MurtenCore", "MurtenModuleKit", "RepoMenCore"],
+        // RepoMenCore checks the space lens's links to Developer Cleanup;
+        // MurtenShell supplies the suite's window geometry.
+        dependencies: ["CoreographyModule", "CoreographyCore", "MurtenCore", "MurtenModuleKit", "MurtenShell", "RepoMenCore"],
         swiftSettings: coreographySwift6
     )
 ]
