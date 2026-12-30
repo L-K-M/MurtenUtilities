@@ -150,9 +150,12 @@ struct ManagedStorageView: View {
         .controlSize(.small)
     }
 
+    @ViewBuilder
     private func documentationLink(for area: ManagedStorageArea) -> some View {
-        Link(destination: area.documentationURL) {
-            Label("Documentation", systemImage: "doc.badge.gear")
+        if let url = area.documentationURL {
+            Link(destination: url) {
+                Label("Documentation", systemImage: "doc.badge.gear")
+            }
         }
     }
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Developer Cleanup's Managed cleanup lists installed Xcode simulator
+  runtimes, their caches and macOS's symbol cache, which can grow to tens of
+  gigabytes on a developer's Mac, and explains how to remove them.
+
 ### Fixed
 
 - On macOS 27, opening System Monitor in a window of the default size ended

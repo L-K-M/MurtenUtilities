@@ -112,6 +112,15 @@ DerivedData, Homebrew caches — and reclaims them by age and size.
 - **Preselection:** nothing. A suggestion opens a review that re-scans the
   configured folders plus the watched folder it names (ignored unless it is
   one); the user checks items and confirms.
+- **Links from other tools:** `local-snapshots` opens Time Machine's local
+  snapshots; `managed-cleanup` opens Managed cleanup and measures it once.
+  Neither selects or removes anything.
+- **Managed cleanup:** measures storage another tool owns and explains that
+  tool's own cleanup; it deletes nothing. Installed simulator runtimes come
+  first, one entry per platform, because Xcode or `xcrun simctl` must remove
+  them, then the caches Xcode keeps for them and macOS's symbol cache. Only
+  root can read that last one, so its size comes from `symbolscache status`;
+  `symbolscache delete` empties it.
 - **Left out:** the update checker, login item, its own menu-bar extra and
   notifications (the suite owns them); the quit deferral, replaced by the
   suite's quit warning; the app icon asset catalog.

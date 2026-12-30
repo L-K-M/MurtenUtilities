@@ -12,6 +12,15 @@ package enum RepoMenRoutes {
     package static let folderKey = "folder"
     /// Opens the pane on the auto-trash log.
     package static let logAction = "auto-trash-log"
+    /// Opens the pane on Time Machine's local snapshots. System Monitor links here.
+    package static let snapshotsAction = "local-snapshots"
+    /// Opens the pane on Managed cleanup and measures it. System Monitor links here.
+    package static let managedCleanupAction = "managed-cleanup"
+
+    /// Every action a route may name, with the context keys it accepts.
+    package static let actions: [String: Set<String>] = [
+        reviewAction: [folderKey], logAction: [], snapshotsAction: [], managedCleanupAction: [],
+    ]
 
     /// Evidence keys of a stale-artifacts finding.
     package enum Evidence {

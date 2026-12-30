@@ -23,11 +23,9 @@ final class RepoMenProvider: SuiteModuleProvider {
     let moduleID = RepoMenRoutes.moduleID
 
     /// A suggestion opens a review (re-scan, nothing checked); the menu section
-    /// and log links open the auto-trash log.
-    let routeActions: [String: Set<String>] = [
-        RepoMenRoutes.reviewAction: [RepoMenRoutes.folderKey],
-        RepoMenRoutes.logAction: [],
-    ]
+    /// and log links open the auto-trash log; System Monitor's space lens opens
+    /// the snapshots and Managed cleanup.
+    let routeActions = RepoMenRoutes.actions
 
     let preferences: Preferences
     let model: AppModel

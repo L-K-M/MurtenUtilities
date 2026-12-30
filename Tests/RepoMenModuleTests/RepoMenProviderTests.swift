@@ -60,17 +60,29 @@ final class RepoMenProviderTests: XCTestCase {
         XCTAssertNil(provider.interruptionWarning)
     }
 
-    func testOnlyReviewAndLogRoutesPassTheAllowlist() throws {
+    func testOnlyKnownRoutesPassTheAllowlist() throws {
         let provider = makeProvider()
         let allowlist = RouteAllowlist(modules: ["repomen"], actions: ["repomen": provider.routeActions])
 
         let review = RepoMenRoutes.review(folder: "/Users/test/dev")
         XCTAssertEqual(try allowlist.validate(review), review)
-        let log = ModuleRoute(moduleID: "repomen", action: "auto-trash-log")
-        XCTAssertEqual(try allowlist.validate(log), log)
+        for action in ["auto-trash-log", "local-snapshots", "managed-cleanup"] {
+            let route = ModuleRoute(moduleID: "repomen", action: action)
+            XCTAssertEqual(try allowlist.validate(route), route)
+        }
         XCTAssertThrowsError(try allowlist.validate(ModuleRoute(moduleID: "repomen", action: "reclaim")))
         XCTAssertThrowsError(try allowlist.validate(ModuleRoute(moduleID: "repomen", action: "review",
                                                                 context: ["path": "/"])))
+    }
+
+    func testLinksFromSystemMonitorOnlySelectWhatTheyName() {
+        let provider = makeProvider()
+        provider.model.handleOpen(ModuleRoute(moduleID: "repomen", action: "managed-cleanup"))
+        XCTAssertEqual(provider.model.sidebarSelection, .managedStorage)
+        provider.model.handleOpen(ModuleRoute(moduleID: "repomen", action: "local-snapshots"))
+        XCTAssertEqual(provider.model.sidebarSelection, .snapshots)
+        XCTAssertEqual(provider.model.phase, .idle, "a link scans nothing")
+        XCTAssertTrue(provider.model.checkedIDs.isEmpty)
     }
 
     func testReviewRouteRescansTheWatchedFolderAndChecksNothing() async throws {
