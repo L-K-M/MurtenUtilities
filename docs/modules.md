@@ -638,17 +638,20 @@ extra, widgets, Shortcuts actions, a `coreo` CLI. `.xcodeproj` today.
 - **Space lens:** takes the startup volume's used space apart and changes
   nothing. It walks only folders that never prompt until the person asks it
   to include Desktop, Documents, Downloads, app data and cloud drives; that
-  choice (`spaceAccess`) is kept in the module's store. "macOS and the rest"
-  is measured only when opened, also without prompts or privilege: macOS's
-  own volumes, swap and other volumes as APFS reports them
-  (`diskutil apfs list`), the symbol cache as `symbolscache status` reports
-  it, then simulators, macOS downloads, temporary files, logs, `/Library`,
-  the shared folder, `/opt` and `/usr/local`, and other top-level folders.
-  "Not identified" is what they leave over: other accounts, Spotlight's
-  index, files only root can read. Local snapshots are counted without a
-  size, because macOS reports none. Used space includes purgeable files,
-  which Finder counts as free. The symbol cache, simulators and snapshots
-  link to Developer Cleanup, which explains or owns their removal.
+  choice (`spaceAccess`) is kept in the module's store. App data includes
+  what Photos, Photo Booth, Music, iTunes, TV, GarageBand, Logic and iMovie
+  keep in the home folder: reading any of it made macOS 27.0.1 ask a program
+  it had never seen. "macOS and the rest" is measured only when opened, also
+  without prompts or privilege: macOS's own volumes, swap and other volumes
+  as APFS reports them (`diskutil apfs list`), the symbol cache as
+  `symbolscache status` reports it, then simulators, macOS downloads,
+  temporary files, logs, `/Library`, the shared folder, `/opt` and
+  `/usr/local`, and other top-level folders. "Not identified" is what they
+  leave over: other accounts, Spotlight's index, files only root can read.
+  Local snapshots are counted without a size, because macOS reports none.
+  Used space includes purgeable files, which Finder counts as free. The
+  symbol cache, simulators and snapshots link to Developer Cleanup, which
+  explains or owns their removal.
 - **Columns:** the pane has to fit the suite's smallest window, 880 points
   wide. When its columns need more, macOS 27 folds the sidebar away and
   SwiftUI opens it again until AppKit ends the app. The inspector counts

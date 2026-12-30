@@ -35,7 +35,8 @@ final class SpaceSurveyRestTests: XCTestCase {
                 for (other, otherCall) in zip(areas, calls) {
                     for inner in otherCall.roots where isInside(inner.path, root.path) {
                         guard area != other || inner.path != root.path else { continue }
-                        let isSkipped = call.skipping.contains { isInside(inner.path, $0) && isInside($0, root.path) }
+                        let isSkipped = !isChosen(inner.path, by: root)
+                            || call.skipping.contains { isInside(inner.path, $0) && isInside($0, root.path) }
                         XCTAssertTrue(isSkipped || splits(root, inner),
                                       "\(area) walks \(root.path) and counts \(inner.path) of \(other) again")
                     }
@@ -60,11 +61,20 @@ final class SpaceSurveyRestTests: XCTestCase {
         XCTAssertTrue(SpaceSurvey.restOrder.allSatisfy { !$0.asksMacOS }, "opening the rest never raises a prompt")
     }
 
-    /// The data volume's folders also appear at the top of the startup disk.
     private func isInside(_ path: String, _ folder: String) -> Bool {
+        (normal(path) + "/").hasPrefix(normal(folder) + "/")
+    }
+
+    /// The data volume's folders also appear at the top of the startup disk.
+    private func normal(_ path: String) -> String {
         let data = "/System/Volumes/Data"
-        let normal = { (path: String) in path.hasPrefix(data) ? String(path.dropFirst(data.count)) : path }
-        return (normal(path) + "/").hasPrefix(normal(folder) + "/")
+        return path.hasPrefix(data) ? String(path.dropFirst(data.count)) : path
+    }
+
+    /// Whether a walk of `root` takes the first-level item that leads to `path`.
+    private func isChosen(_ path: String, by root: FolderRoot) -> Bool {
+        let item = normal(path).dropFirst(normal(root.path).count).split(separator: "/").first
+        return item.map { root.selection.includes(String($0)) } ?? true
     }
 
     /// Two walks of the same folder that each take the other's leavings.

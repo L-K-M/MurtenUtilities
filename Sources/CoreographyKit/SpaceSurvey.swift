@@ -11,7 +11,8 @@ public enum SpaceArea: String, CaseIterable, Codable, Sendable {
 
     /// macOS asks the person before an app reads these: Desktop, Documents
     /// and Downloads once each; other apps' containers, cloud drives,
-    /// Photos, Contacts and Calendars as other apps' data. They are only
+    /// Photos, Contacts and Calendars as other apps' data; what Music, TV,
+    /// GarageBand, Logic and iMovie keep as Apple Music. They are only
     /// measured when the person asks.
     public var asksMacOS: Bool {
         switch self {
@@ -64,10 +65,10 @@ public struct SpaceAreaSize: Equatable, Codable, Sendable {
 /// ```text
 /// /Applications, ~/Applications         applications
 /// ~/Desktop ~/Documents ~/Downloads     asks macOS
-/// ~/Movies ~/Music ~/Pictures           as named
+/// ~/Movies ~/Music ~/Pictures           as named, minus app data
 /// ~/Library                             minus app data and cloud drives
 /// ~/Library/Containers, Group Containers,  appData (asks macOS)
-///   Contacts, Calendars, Photos Library
+///   Contacts, Calendars, media libraries
 /// ~/Library/Mobile Documents, CloudStorage cloud (asks macOS)
 /// everything else in ~                  otherHome
 /// ```
@@ -101,6 +102,8 @@ public struct SpaceSurvey: Sendable {
     private static let assets = "/System/Library/AssetsV2"
     private static let simulatorSuffix = "SimulatorRuntime"
     private static let simulatorSupport = "/Library/Developer/CoreSimulator"
+    private static let photosSuffix = ".photoslibrary"
+    private static let iMovieSuffix = ".imovielibrary"
     private static let dataVolume = "/System/Volumes/Data"
     /// The log's two stores (log(1)) and the memory saved for deep sleep (pmset's hibernatefile).
     private static let logNames = ["diagnostics": "System logs", "uuidtext": "System logs", "sleepimage": "Sleep image"]
@@ -211,12 +214,14 @@ public struct SpaceSurvey: Sendable {
         case .desktop: [FolderRoot(home + "/Desktop")]
         case .documents: [FolderRoot(home + "/Documents")]
         case .downloads: [FolderRoot(home + "/Downloads")]
-        case .movies: [FolderRoot(home + "/Movies")]
+        case .movies: [FolderRoot(home + "/Movies", selection: .notEnding(Self.iMovieSuffix))]
         case .music: [FolderRoot(home + "/Music")]
-        case .pictures: [FolderRoot(home + "/Pictures")]
+        case .pictures: [FolderRoot(home + "/Pictures", selection: .notEnding(Self.photosSuffix))]
         case .library: [FolderRoot(library)]
         case .appData:
-            [FolderRoot(library + "/Containers"), FolderRoot(library + "/Group Containers")]
+            [FolderRoot(library + "/Containers"), FolderRoot(library + "/Group Containers"),
+             FolderRoot(home + "/Pictures", selection: .ending(Self.photosSuffix)),
+             FolderRoot(home + "/Movies", selection: .ending(Self.iMovieSuffix))]
                 + privateStores.map { FolderRoot($0, breakdown: .whole) }
         case .cloud: [FolderRoot(library + "/Mobile Documents"), FolderRoot(library + "/CloudStorage")]
         case .otherHome: [FolderRoot(home)]
@@ -234,11 +239,15 @@ public struct SpaceSurvey: Sendable {
         }
     }
 
-    /// Stores whose reading can raise a Contacts, Calendars or Photos
-    /// prompt; they belong to app data, behind the person's Measure.
+    /// Folders whose reading raises a Contacts, Calendars, Photos or Apple
+    /// Music prompt; they belong to app data, behind the person's Measure.
+    /// macOS 27's sandbox rules name them. It also asks for every Photos
+    /// library in Pictures and every iMovie library in Movies, whatever they
+    /// are called, so those two folders are split by suffix instead.
     private var privateStores: [String] {
-        [home + "/Pictures/Photos Library.photoslibrary", home + "/Library/Application Support/AddressBook",
-         home + "/Library/Calendars"]
+        ["/Library/Application Support/AddressBook", "/Library/Calendars", "/Library/Photos", "/Pictures/Photo Booth Library",
+         "/Music/Music", "/Music/iTunes", "/Music/GarageBand", "/Music/Logic", "/Movies/TV",
+         "/Library/Caches/com.apple.Music", "/Library/Caches/com.apple.TV"].map { home + $0 }
     }
 
     /// Paths an area's walk must not enter: other areas, so nothing counts twice.
@@ -246,7 +255,7 @@ public struct SpaceSurvey: Sendable {
         switch area {
         case .library:
             Set((roots(.appData) + roots(.cloud)).map(\.path))
-        case .pictures:
+        case .pictures, .music, .movies:
             Set(privateStores)
         case .otherHome:
             Set([SpaceArea.desktop, .documents, .downloads, .movies, .music, .pictures, .library].flatMap(roots).map(\.path))
@@ -278,7 +287,7 @@ public struct SpaceSurvey: Sendable {
     /// asset type: "com_apple_MobileAsset_MetalToolchain" is "Metal Toolchain".
     static func displayName(_ name: String, in area: SpaceArea) -> String {
         if area == .logs, let known = logNames[name] { return known }
-        for suffix in [".app", ".photoslibrary"] where name.hasSuffix(suffix) {
+        for suffix in [".app", photosSuffix, iMovieSuffix] where name.hasSuffix(suffix) {
             return String(name.dropLast(suffix.count))
         }
 

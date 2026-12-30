@@ -111,27 +111,40 @@ final class SpaceSurveyTests: XCTestCase {
         _ = await survey.measure(.applications)
         _ = await survey.measure(.library)
         _ = await survey.measure(.otherHome)
-        _ = await survey.measure(.pictures)
-        _ = await survey.measure(.appData)
         let calls = await driver.calls
         XCTAssertEqual(calls[0].roots.map(\.path), ["/Applications", "/Users/me/Applications"])
         XCTAssertEqual(calls[1].roots.map(\.path), ["/Users/me/Library"])
-        XCTAssertEqual(calls[1].skipping, [
-            "/Users/me/Library/Containers", "/Users/me/Library/Group Containers",
-            "/Users/me/Library/Mobile Documents", "/Users/me/Library/CloudStorage",
-            "/Users/me/Library/Application Support/AddressBook", "/Users/me/Library/Calendars",
-            "/Users/me/Pictures/Photos Library.photoslibrary"
-        ], "app data, private stores and cloud drives are their own areas, which ask macOS first")
         XCTAssertEqual(calls[2].roots.map(\.path), ["/Users/me"])
         XCTAssertTrue(calls[2].skipping.isSuperset(of: [
             "/Users/me/Library", "/Users/me/Desktop", "/Users/me/Documents", "/Users/me/Downloads", "/Users/me/Applications"
         ]), "the rest of home never walks into a named area")
-        XCTAssertTrue(calls[3].skipping.contains("/Users/me/Pictures/Photos Library.photoslibrary"),
-                      "the Photos library can raise a prompt, so Pictures leaves it to app data")
-        XCTAssertEqual(calls[4].roots.filter { $0.breakdown == .whole }.map(\.path), [
-            "/Users/me/Pictures/Photos Library.photoslibrary", "/Users/me/Library/Application Support/AddressBook",
-            "/Users/me/Library/Calendars"
-        ])
+    }
+
+    /// macOS asks before an app reads any of these, or refuses. The media folders
+    /// are those macOS 27.0.1 asked about when a program it had never seen read them.
+    private static let guarded = [
+        "Desktop", "Documents", "Downloads", "Library/Containers", "Library/Group Containers", "Library/Mobile Documents",
+        "Library/CloudStorage", "Library/Application Support/AddressBook", "Library/Calendars", "Library/Photos",
+        "Pictures/Photos Library.photoslibrary", "Pictures/Fotos-Mediathek.photoslibrary", "Pictures/Photo Booth Library",
+        "Music/Music", "Music/iTunes", "Music/GarageBand", "Music/Logic", "Movies/TV", "Movies/iMovie Library.imovielibrary",
+        "Library/Caches/com.apple.Music", "Library/Caches/com.apple.TV"
+    ]
+
+    func testWhatMacOSAsksAboutIsReadOnceAndOnlyByAreasThatMayAsk() async {
+        let driver = Recorder()
+        let survey = SpaceSurvey(driver: driver, volumes: Unread(), symbols: Unread(), home: "/Users/me", userTemporary: [])
+        for area in SpaceSurvey.order { _ = await survey.measure(area) }
+        let calls = await driver.calls
+        let readers = { (path: String) in zip(SpaceSurvey.order, calls).filter { $1.reads("/Users/me/" + path) }.map(\.0) }
+
+        for path in Self.guarded {
+            XCTAssertEqual(readers(path).count, 1, "\(path) is read by \(readers(path))")
+            XCTAssertTrue(readers(path).allSatisfy(\.asksMacOS), "\(readers(path)) would make macOS ask about \(path)")
+        }
+        for (path, area) in [("Pictures/Trip", SpaceArea.pictures), ("Music/Band", .music), ("Movies/Trip.mp4", .movies),
+                             ("Library/Caches/com.apple.Safari", .library), ("Projects", .otherHome)] {
+            XCTAssertEqual(readers(path), [area], "\(path) stays where people look for it")
+        }
     }
 
     func testSurveyNamesTheLargestItemsAndKeepsLowerBounds() async {
@@ -159,7 +172,22 @@ private struct Unread: APFSVolumeReading, SymbolCacheReading {
 }
 
 private actor Recorder: FolderSizing {
-    struct Call { let roots: [FolderRoot]; let skipping: Set<String> }
+    struct Call {
+        let roots: [FolderRoot]
+        let skipping: Set<String>
+
+        /// Whether this walk enters `path`, by the driver's rules.
+        func reads(_ path: String) -> Bool {
+            let steps = path.split(separator: "/")
+            return roots.contains { root in
+                let start = root.path.split(separator: "/")
+                guard steps.starts(with: start) else { return false }
+                let isChosen = steps.dropFirst(start.count).first.map { root.selection.includes(String($0)) } ?? true
+                return isChosen && !skipping.map { $0.split(separator: "/") }
+                    .contains { $0.count > start.count && $0.starts(with: start) && steps.starts(with: $0) }
+            }
+        }
+    }
     private(set) var calls: [Call] = []
 
     func size(of roots: [FolderRoot], skipping: Set<String>, deadline: ContinuousClock.Instant) async -> RawFolderSize {

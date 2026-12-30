@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app, and so did opening its inspector. Its sidebar and inspector are
   now at most 210 and 320 points wide, and a page that gets too narrow beside
   them scrolls sideways.
+- Opening the space lens made macOS ask for access to Apple Music and Photos.
+  What Photos, Photo Booth, Music, iTunes, TV, GarageBand, Logic and iMovie
+  keep in your home folder now counts as app data, which is measured after
+  you press Measure.
 - The space lens counted purgeable files in folders but not in the used
   space, so "macOS and the rest" came out too small. Used space now includes
   them, and the lens says how much is purgeable.
