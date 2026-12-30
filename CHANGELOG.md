@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS 27, opening System Monitor in a window of the default size ended
+  the app, and so did opening its inspector. Its sidebar and inspector are
+  now at most 210 and 320 points wide, and a page that gets too narrow beside
+  them scrolls sideways.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

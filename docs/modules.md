@@ -626,6 +626,12 @@ extra, widgets, Shortcuts actions, a `coreo` CLI. `.xcodeproj` today.
   `thermal` opens Power & Thermals with the sensors. No row is selected, no
   action is armed and no space survey starts; quitting or signalling a
   process keeps its own confirmation.
+- **Columns:** the pane has to fit the suite's smallest window, 880 points
+  wide. When its columns need more, macOS 27 folds the sidebar away and
+  SwiftUI opens it again until AppKit ends the app. The inspector counts
+  twice in that sum, so the sidebar stops at 210 points and the inspector at
+  320, and a page never demands its own smallest width: `PageScroll` lets it
+  scroll sideways instead.
 - **Privilege:** the root XPC helper is Team-ID pinned, so ad-hoc suite
   builds leave it out (not embedded). Features behind it (other users'
   processes, spindump, raising priority, login and background items) show
