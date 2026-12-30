@@ -20,7 +20,8 @@ public struct SuiteScenes: Scene {
         Window("Murten Utilities", id: Self.homeWindowID) {
             RootView(model: model)
         }
-        .defaultSize(width: 1040, height: 720)
+        .defaultSize(width: SuiteLayout.defaultWindowSize.width,
+                     height: SuiteLayout.defaultWindowSize.height)
         .commands {
             ToolCommands()
             // One home window; "New Window" would only duplicate it.
